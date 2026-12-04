@@ -8,8 +8,8 @@ struct PermissionsBanner: View {
       if !viewModel.snapshot.accessibilityGranted {
         PermissionRow(
           icon: "keyboard",
-          label: "Accessibility",
-          detail: "Lets ParaDict detect your shortcut anywhere",
+          label: PermissionsManager.accessibilitySettingsTitle,
+          detail: "Enables shortcuts and pasting",
           actionTitle: "Open Settings"
         ) {
           viewModel.openAccessibilitySettings()
@@ -53,12 +53,14 @@ private struct PermissionRow: View {
             .font(.caption)
             .foregroundColor(.secondary)
         }
+        .fixedSize(horizontal: false, vertical: true)
 
         Spacer()
 
         Text(actionTitle)
           .font(.caption.weight(.medium))
           .foregroundColor(.orange)
+          .fixedSize()
       }
       .padding(.horizontal, 10)
       .padding(.vertical, 8)

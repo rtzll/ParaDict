@@ -53,6 +53,14 @@ final class PermissionsManager: Sendable {
 
   // MARK: - System Settings
 
+  static var accessibilitySettingsTitle: String {
+    let version = ProcessInfo.processInfo.operatingSystemVersion
+    if version.majorVersion == 27 && version.minorVersion < 3 {
+      return "Device Control and Data Access"
+    }
+    return "Accessibility"
+  }
+
   func openMicrophoneSettings() {
     if let url = URL(
       string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone")
@@ -62,6 +70,7 @@ final class PermissionsManager: Sendable {
   }
 
   func openAccessibilitySettings() {
+    // macOS also uses this link for Device Control and Data Access.
     if let url = URL(
       string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")
     {
