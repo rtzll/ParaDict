@@ -1,5 +1,12 @@
 # Third-party notices
 
+## Parakeet Ultra by Moondream
+
+ParaDict downloads the [FluidInference Core ML conversion](https://huggingface.co/FluidInference/parakeet-ultra-coreml)
+of [Parakeet Ultra by Moondream](https://huggingface.co/moondream/parakeet-ultra),
+which is based on [Parakeet TDT 0.6B v3 by NVIDIA](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3).
+The model weights are licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+
 ## S1-mini by Superwhisper
 
 ParaDict optionally integrates **S1-mini by Superwhisper** for local transcript

@@ -29,7 +29,7 @@ final class ParakeetProvider {
       }
 
       try Task.checkCancellation()
-      let models = try await AsrModels.downloadAndLoad(version: .v3)
+      let models = try await AsrModels.downloadAndLoad(version: .ultra)
       try Task.checkCancellation()
       loadedModel = (models, AsrManager(models: models))
     }
@@ -58,7 +58,7 @@ final class ParakeetProvider {
       segments: segments,
       language: "en",
       duration: processingTime,
-      model: "parakeet-tdt-v3"
+      model: "parakeet-ultra"
     )
   }
 
