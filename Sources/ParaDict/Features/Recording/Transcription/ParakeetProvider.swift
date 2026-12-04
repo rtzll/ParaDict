@@ -28,7 +28,7 @@ final class ParakeetProvider {
     let task = Task<Void, Error> {
       let models = try await AsrModels.downloadAndLoad(version: .v3)
       let manager = AsrManager(config: .default)
-      try await manager.initialize(models: models)
+      try await manager.loadModels(models)
       loadedModels = models
       asrManager = manager
     }
@@ -53,7 +53,8 @@ final class ParakeetProvider {
 
     let startTime = Date()
 
-    let result = try await manager.transcribe(audioURL, source: .microphone)
+    var decoderState = try TdtDecoderState(decoderLayers: await manager.decoderLayerCount)
+    let result = try await manager.transcribe(audioURL, decoderState: &decoderState)
     let processingTime = Date().timeIntervalSince(startTime)
 
     let segments = convertToSegments(result)

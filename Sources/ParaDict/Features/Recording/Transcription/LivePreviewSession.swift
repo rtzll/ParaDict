@@ -88,14 +88,16 @@ actor LivePreviewSession {
     onPreviewUpdate: @escaping @MainActor (StreamingPreviewUpdate) -> Void
   ) async throws {
     let manager = AsrManager(config: .default)
-    try await manager.initialize(models: models)
+    try await manager.loadModels(models)
+    let decoderLayerCount = await manager.decoderLayerCount
 
     let wordConverter = self.wordConverter
     transcriptionPass = { samples, sampleRate, timeOffset in
       guard let buffer = Self.makePCMBuffer(from: samples, sampleRate: sampleRate) else {
         return LivePreviewPassResult(text: "", words: [], confidence: 0)
       }
-      let result = try await manager.transcribe(buffer, source: .microphone)
+      var decoderState = try TdtDecoderState(decoderLayers: decoderLayerCount)
+      let result = try await manager.transcribe(buffer, decoderState: &decoderState)
       let words = wordConverter.words(from: result.tokenTimings ?? [], timeOffset: timeOffset)
       return LivePreviewPassResult(
         text: result.text,

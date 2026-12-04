@@ -13,7 +13,7 @@ let package = Package(
   dependencies: [
     .package(
       url: "https://github.com/FluidInference/FluidAudio.git",
-      .upToNextMinor(from: "0.12.6")
+      .upToNextMinor(from: "0.17.3")
     ),
     .package(
       url: "https://github.com/apple/swift-atomics.git",
