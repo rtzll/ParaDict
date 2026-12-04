@@ -1,11 +1,10 @@
-import AVFoundation
-@preconcurrency import FluidAudio
+import FluidAudio
 import Foundation
 
 /// Wraps `AsyncStream.Continuation` so it can be stored in the actor and
 /// yielded to from `nonisolated` callers. `Continuation` is internally
 /// thread-safe by design.
-private final class StreamingChunkSource: @unchecked Sendable {
+private struct StreamingChunkSource: Sendable {
   let stream: AsyncStream<Data>
   private let continuation: AsyncStream<Data>.Continuation
 
@@ -86,18 +85,15 @@ actor LivePreviewSession {
     models: AsrModels,
     inputSampleRate: Double,
     onPreviewUpdate: @escaping @MainActor (StreamingPreviewUpdate) -> Void
-  ) async throws {
-    let manager = AsrManager(config: .default)
-    try await manager.loadModels(models)
-    let decoderLayerCount = await manager.decoderLayerCount
+  ) {
+    let manager = AsrManager(models: models)
+    let decoderLayerCount = models.version.decoderLayers
 
     let wordConverter = self.wordConverter
-    transcriptionPass = { samples, sampleRate, timeOffset in
-      guard let buffer = Self.makePCMBuffer(from: samples, sampleRate: sampleRate) else {
-        return LivePreviewPassResult(text: "", words: [], confidence: 0)
-      }
+    transcriptionPass = { samples, _, timeOffset in
+      // The preview buffer supplies 16 kHz mono samples.
       var decoderState = try TdtDecoderState(decoderLayers: decoderLayerCount)
-      let result = try await manager.transcribe(buffer, decoderState: &decoderState)
+      let result = try await manager.transcribe(samples, decoderState: &decoderState)
       let words = wordConverter.words(from: result.tokenTimings ?? [], timeOffset: timeOffset)
       return LivePreviewPassResult(
         text: result.text,
@@ -226,36 +222,5 @@ actor LivePreviewSession {
     } catch {
       // Keep recording alive; preview can recover on the next pass.
     }
-  }
-
-  private static func makePCMBuffer(from samples: [Float], sampleRate: Double) -> AVAudioPCMBuffer?
-  {
-    guard !samples.isEmpty else { return nil }
-    guard
-      let format = AVAudioFormat(
-        commonFormat: .pcmFormatFloat32,
-        sampleRate: sampleRate,
-        channels: 1,
-        interleaved: false
-      )
-    else {
-      return nil
-    }
-
-    guard
-      let buffer = AVAudioPCMBuffer(
-        pcmFormat: format,
-        frameCapacity: AVAudioFrameCount(samples.count)
-      )
-    else {
-      return nil
-    }
-
-    buffer.frameLength = AVAudioFrameCount(samples.count)
-    guard let destination = buffer.floatChannelData?[0] else { return nil }
-    samples.withUnsafeBufferPointer { source in
-      destination.update(from: source.baseAddress!, count: samples.count)
-    }
-    return buffer
   }
 }

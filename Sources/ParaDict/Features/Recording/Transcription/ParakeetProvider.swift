@@ -1,24 +1,21 @@
-import AVFoundation
-@preconcurrency import FluidAudio
+import FluidAudio
 import Foundation
 
 @MainActor
 final class ParakeetProvider {
-  private nonisolated(unsafe) var asrManager: AsrManager?
-  private nonisolated(unsafe) var loadedModels: AsrModels?
+  private var loadedModel: (models: AsrModels, manager: AsrManager)?
   private var initializationTask: Task<Void, Error>?
 
-  var isInitialized: Bool { asrManager != nil }
+  var isInitialized: Bool { loadedModel != nil }
 
   func unload() {
     initializationTask?.cancel()
-    asrManager = nil
-    loadedModels = nil
     initializationTask = nil
+    loadedModel = nil
   }
 
   func initialize() async throws {
-    if asrManager != nil { return }
+    if isInitialized { return }
 
     if let existing = initializationTask {
       try await existing.value
@@ -26,35 +23,32 @@ final class ParakeetProvider {
     }
 
     let task = Task<Void, Error> {
+      defer {
+        // Unload clears the task before a new load can start.
+        if !Task.isCancelled { initializationTask = nil }
+      }
+
+      try Task.checkCancellation()
       let models = try await AsrModels.downloadAndLoad(version: .v3)
-      let manager = AsrManager(config: .default)
-      try await manager.loadModels(models)
-      loadedModels = models
-      asrManager = manager
+      try Task.checkCancellation()
+      loadedModel = (models, AsrManager(models: models))
     }
     initializationTask = task
 
-    do {
-      try await task.value
-    } catch {
-      initializationTask = nil
-      throw error
-    }
+    try await task.value
   }
 
   func transcribe(audioURL: URL) async throws -> TranscriptionResult {
-    if asrManager == nil {
-      try await initialize()
-    }
+    try await initialize()
 
-    guard let manager = asrManager else {
+    guard let loadedModel else {
       throw TranscriptionError.modelNotLoaded
     }
 
     let startTime = Date()
 
-    var decoderState = try TdtDecoderState(decoderLayers: await manager.decoderLayerCount)
-    let result = try await manager.transcribe(audioURL, decoderState: &decoderState)
+    var decoderState = try TdtDecoderState(decoderLayers: loadedModel.models.version.decoderLayers)
+    let result = try await loadedModel.manager.transcribe(audioURL, decoderState: &decoderState)
     let processingTime = Date().timeIntervalSince(startTime)
 
     let segments = convertToSegments(result)
@@ -69,15 +63,13 @@ final class ParakeetProvider {
   }
 
   func models() async throws -> AsrModels {
-    if loadedModels == nil {
-      try await initialize()
-    }
+    try await initialize()
 
-    guard let loadedModels else {
+    guard let loadedModel else {
       throw TranscriptionError.modelNotLoaded
     }
 
-    return loadedModels
+    return loadedModel.models
   }
 
   private func convertToSegments(_ result: ASRResult) -> [TranscriptionSegment] {

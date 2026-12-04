@@ -70,7 +70,7 @@ final class RecordingCapturePreparationWorkflow: Sendable {
   ) async -> Result<Void, Error> {
     do {
       let models = try await modelProvider.models()
-      try await session.streamingSession.start(
+      await session.streamingSession.start(
         models: models,
         inputSampleRate: inputSampleRate,
         onPreviewUpdate: onPreviewUpdate
