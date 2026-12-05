@@ -13,10 +13,14 @@ struct PasteboardServiceTests {
     let service = PasteboardService(
       pasteboard: pasteboard,
       scheduler: scheduler,
-      pasteAction: { pastedText = pasteboard.currentString }
+      destinationProvider: destination,
+      pasteAction: { _ in
+        pastedText = pasteboard.currentString
+        return true
+      }
     )
 
-    service.copyAndPaste("dictated text")
+    service.copyAndPaste("dictated text", to: service.captureDestination())
 
     #expect(pastedText == "dictated text")
     #expect(scheduler.delays == [0.3])
@@ -33,10 +37,11 @@ struct PasteboardServiceTests {
     let service = PasteboardService(
       pasteboard: pasteboard,
       scheduler: scheduler,
-      pasteAction: {}
+      destinationProvider: destination,
+      pasteAction: { _ in true }
     )
 
-    service.copyAndPaste("dictated text")
+    service.copyAndPaste("dictated text", to: service.captureDestination())
 
     pasteboard.simulateExternalCopy("external change")
     scheduler.runNext()
@@ -48,20 +53,102 @@ struct PasteboardServiceTests {
     let pasteboard = FakePasteboard()
     pasteboard.seedString("old clipboard")
     let scheduler = TestPasteboardScheduler()
-    let service = PasteboardService(pasteboard: pasteboard, scheduler: scheduler, pasteAction: {})
+    let service = PasteboardService(
+      pasteboard: pasteboard, scheduler: scheduler, destinationProvider: destination,
+      pasteAction: { _ in true })
 
-    service.copyAndPaste("first dictation")
-    service.copyAndPaste("second dictation")
+    service.copyAndPaste("first dictation", to: service.captureDestination())
+    service.copyAndPaste("second dictation", to: service.captureDestination())
     scheduler.runNext()
     #expect(pasteboard.currentString == "second dictation")
     scheduler.runNext()
     #expect(pasteboard.currentString == "old clipboard")
+  }
+
+  @Test func changedFocusSkipsThePasteAndLeavesTheClipboardAlone() {
+    let pasteboard = FakePasteboard()
+    pasteboard.seedString("old clipboard")
+    let service = PasteboardService(
+      pasteboard: pasteboard,
+      pasteAction: { _ in
+        Issue.record("Paste must stay in the original field")
+        return true
+      })
+    let target = PasteDestination(processID: 42, clipboardChangeCount: pasteboard.changeCount) {
+      false
+    }
+    #expect(service.copyAndPaste("dictated text", to: target) == .copyRequired(.destinationChanged))
+    #expect(pasteboard.currentString == "old clipboard")
+  }
+
+  @Test func focusChangeDuringClipboardWriteRestoresOriginalContents() {
+    let pasteboard = FakePasteboard()
+    pasteboard.seedString("old clipboard")
+    var focused = true
+    pasteboard.onWrite = { focused = false }
+    let service = PasteboardService(
+      pasteboard: pasteboard,
+      pasteAction: { _ in
+        Issue.record("Paste must recheck focus after the clipboard write")
+        return true
+      })
+    let target = PasteDestination(processID: 42, clipboardChangeCount: pasteboard.changeCount) {
+      focused
+    }
+
+    #expect(service.copyAndPaste("dictation", to: target) == .copyRequired(.destinationChanged))
+    #expect(pasteboard.currentString == "old clipboard")
+  }
+
+  @Test func replacesNeitherAUserCopyDuringTranscriptionNorOneDuringTheWrite() {
+    let pasteboard = FakePasteboard()
+    pasteboard.seedString("old clipboard")
+    let service = PasteboardService(
+      pasteboard: pasteboard, destinationProvider: destination,
+      pasteAction: { _ in
+        Issue.record("Paste must skip a clipboard it no longer owns")
+        return true
+      })
+    let target = service.captureDestination()
+    pasteboard.simulateExternalCopy("copy during transcription")
+    #expect(service.copyAndPaste("dictation", to: target) == .copyRequired(.clipboardChanged))
+    #expect(pasteboard.currentString == "copy during transcription")
+
+    pasteboard.onWrite = { [weak pasteboard] in
+      pasteboard?.simulateExternalCopy("copy during write")
+    }
+    #expect(
+      service.copyAndPaste("dictation", to: service.captureDestination())
+        == .copyRequired(.clipboardChanged))
+    #expect(pasteboard.currentString == "copy during write")
+  }
+
+  @Test func failedWriteRestoresPriorClipboardAndReportsCopyFallback() {
+    let pasteboard = FakePasteboard()
+    pasteboard.seedString("old clipboard")
+    pasteboard.writeSucceeds = false
+    let service = PasteboardService(
+      pasteboard: pasteboard, destinationProvider: destination,
+      pasteAction: { _ in
+        Issue.record("Paste must skip a failed write")
+        return true
+      })
+    #expect(
+      service.copyAndPaste("dictation", to: service.captureDestination())
+        == .copyRequired(.clipboardWriteFailed))
+    #expect(pasteboard.currentString == "old clipboard")
+  }
+
+  private func destination(_ changeCount: Int) -> PasteDestination? {
+    PasteDestination(processID: 42, clipboardChangeCount: changeCount) { true }
   }
 }
 
 private final class FakePasteboard: PasteboardAccess {
   private(set) var changeCount: Int = 0
   private var snapshot: PasteboardSnapshot?
+  var writeSucceeds = true
+  var onWrite: (() -> Void)?
 
   var currentString: String? {
     guard
@@ -87,11 +174,12 @@ private final class FakePasteboard: PasteboardAccess {
     snapshot
   }
 
-  @discardableResult
-  func setString(_ text: String) -> Bool {
-    snapshot = Self.snapshot(for: text)
+  func setString(_ text: String) -> PasteboardWrite {
+    snapshot = writeSucceeds ? Self.snapshot(for: text) : nil
     changeCount += 1
-    return true
+    let ownership = changeCount
+    onWrite?()
+    return PasteboardWrite(changeCount: ownership, succeeded: writeSucceeds)
   }
 
   func restoreContents(_ snapshot: PasteboardSnapshot) {

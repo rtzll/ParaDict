@@ -61,11 +61,11 @@ struct RecordingFeedbackPresenterTests {
       overlayStatus = status
     }
 
-    presenter.present(RecordingFeedback(.transcriptionSucceeded))
+    presenter.present(RecordingFeedback(.transcriptDelivered(.dispatched)))
 
     #expect(toast.messages.isEmpty)
     #expect(overlayStatus?.kind == .success)
-    #expect(overlayStatus?.title == "Inserted")
+    #expect(overlayStatus?.title == "Paste Sent")
   }
 
   @Test func clearOverlayStatusClearsPresentedOverlay() {

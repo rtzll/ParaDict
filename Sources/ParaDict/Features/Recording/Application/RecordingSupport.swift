@@ -73,7 +73,11 @@ protocol RecordingHistoryWriting: AnyObject {
 /// into the frontmost app. Default conformer: `PasteboardService`.
 @MainActor
 protocol PasteboardWriting: AnyObject {
-  @discardableResult func copyAndPaste(_ text: String, latency: DictationLatency?) -> Bool
+  func captureDestination() -> PasteDestination?
+  @discardableResult func copy(_ text: String) -> Bool
+  func copyAndPaste(
+    _ text: String, to destination: PasteDestination?, latency: DictationLatency?
+  ) -> TranscriptDelivery
 }
 
 struct DictationLatency: Sendable {
@@ -104,6 +108,7 @@ struct CompletedRecordingCapture: Sendable {
   let inputDeviceName: String
   var latency: DictationLatency? = nil
   var streamedAudio: StreamingCaptureAudio? = nil
+  var pasteDestination: PasteDestination? = nil
 }
 
 extension ParakeetProvider: TranscriptionProviding {}

@@ -3,6 +3,7 @@ import SwiftUI
 struct MenuBarView: View {
   @Environment(MenuBarViewModel.self) private var viewModel
   @State private var page: Page = .controls
+  @State private var copyStatus: String?
 
   var body: some View {
     Group {
@@ -19,6 +20,7 @@ struct MenuBarView: View {
     .environment(viewModel)
     .onDisappear {
       page = .controls
+      copyStatus = nil
     }
   }
 
@@ -30,6 +32,19 @@ struct MenuBarView: View {
 
       Divider()
         .padding(.horizontal, 12)
+
+      if viewModel.canCopyLastTranscript {
+        Button {
+          let copied = viewModel.copyLastTranscript()
+          copyStatus = copied ? "Transcript Copied" : "Copy Failed"
+          if copied { AccessibilityNotification.Announcement("Transcript copied").post() }
+        } label: {
+          Label(copyStatus ?? "Copy Last Transcript", systemImage: "doc.on.doc")
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 12)
+      }
 
       if !viewModel.snapshot.allPermissionsGranted {
         PermissionsBanner()

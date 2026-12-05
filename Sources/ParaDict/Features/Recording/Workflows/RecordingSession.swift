@@ -23,6 +23,7 @@ final class RecordingSession: Sendable {
   private let maximumDuration: TimeInterval
   private let warningDuration: TimeInterval
   private let callbacks: Callbacks
+  private let capturePasteDestination: @MainActor () -> PasteDestination?
 
   private lazy var durationMonitor = RecordingDurationMonitor(
     maximumDuration: maximumDuration,
@@ -52,6 +53,7 @@ final class RecordingSession: Sendable {
     warningDuration: TimeInterval,
     clearRecordingPresentation: @escaping @MainActor () -> Void,
     clearOverlayStatus: @escaping @MainActor () -> Void,
+    capturePasteDestination: @escaping @MainActor () -> PasteDestination?,
     callbacks: Callbacks
   ) {
     let sessionRuntime = RecordingSessionRuntime { hint in
@@ -86,6 +88,7 @@ final class RecordingSession: Sendable {
     self.maximumDuration = maximumDuration
     self.warningDuration = warningDuration
     self.callbacks = callbacks
+    self.capturePasteDestination = capturePasteDestination
   }
 
   var state: RecordingSessionState { sessionRuntime.recordingState }
@@ -120,7 +123,8 @@ final class RecordingSession: Sendable {
   func stopAndTranscribe(latency: DictationLatency = DictationLatency()) async {
     await performEndedRecordingTransition {
       guard
-        let capture = await captureShutdownWorkflow.stopCaptureForTranscription(latency: latency)
+        let capture = await captureShutdownWorkflow.stopCaptureForTranscription(
+          latency: latency, pasteDestination: capturePasteDestination())
       else {
         return
       }

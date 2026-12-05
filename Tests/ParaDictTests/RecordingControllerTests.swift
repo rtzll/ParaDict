@@ -212,7 +212,7 @@ struct RecordingControllerTests {
     #expect(controller.recordingSessionState == .idle)
     #expect(controller.partialTranscript.isEmpty)
     #expect(controller.overlayStatus?.kind == .success)
-    #expect(controller.overlayStatus?.title == "Inserted")
+    #expect(controller.overlayStatus?.title == "Paste Sent")
     #expect(toast.errors.isEmpty)
     #expect(pasteboard.copiedTexts == ["hello world"])
     #expect(recordings.completedRecordings.count == 1)

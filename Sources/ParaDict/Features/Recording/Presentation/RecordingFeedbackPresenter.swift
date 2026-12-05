@@ -10,7 +10,7 @@ struct RecordingFeedback: Equatable, Sendable {
     case livePreviewUnavailable
     case recordingCanceled
     case recordingInterrupted(String)
-    case transcriptionSucceeded
+    case transcriptDelivered(TranscriptDelivery)
     case emptyTranscription
     case transcriptionFailed(String)
     case recordingLimitWarning(remainingSeconds: Int)
@@ -83,14 +83,23 @@ final class RecordingFeedbackPresenter: Sendable, RecordingFeedbackPresenting {
         ),
         duration: 2.2
       )
-    case .transcriptionSucceeded:
+    case .transcriptDelivered(.dispatched):
       showOverlayStatus(
         OverlayStatus(
           kind: .success,
-          title: "Inserted",
+          title: "Paste Sent",
           message: nil
         ),
         duration: 0.7
+      )
+    case .transcriptDelivered(.copyRequired(let failure)):
+      showOverlayStatus(
+        OverlayStatus(
+          kind: .warning,
+          title: "Transcript Ready",
+          message: "\(failure.message) Use Copy Last Transcript in the ParaDict menu."
+        ),
+        duration: 3
       )
     case .emptyTranscription:
       showOverlayStatus(

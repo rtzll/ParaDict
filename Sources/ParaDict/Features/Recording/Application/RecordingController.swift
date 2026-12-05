@@ -20,6 +20,7 @@ final class RecordingController: Sendable {
   var partialTranscript = ""
   var overlayStatus: OverlayStatus?
   var overlayHint: OverlayHint?
+  private(set) var lastTranscript: String?
 
   let maxRecordingDuration: TimeInterval = 600.0
   var warningDuration: TimeInterval { maxRecordingDuration * 0.8 }
@@ -93,6 +94,7 @@ final class RecordingController: Sendable {
       warningDuration: warningDuration,
       clearRecordingPresentation: { [weak self] in self?.clearRecordingPresentation() },
       clearOverlayStatus: { [weak self] in self?.clearOverlayStatus() },
+      capturePasteDestination: { pasteboardWriter.captureDestination() },
       callbacks: RecordingSession.Callbacks(
         handleEvent: { [weak self] event in
           self?.handleSessionFlowEvent(event)
@@ -176,19 +178,21 @@ final class RecordingController: Sendable {
   }
 
   func transcribe(_ capture: CompletedRecordingCapture) async {
-    var didDispatch = false
-    let outcome = await transcriptionWorkflow.process(capture) {
-      didDispatch = true
+    var didRecognize = false
+    let outcome = await transcriptionWorkflow.process(capture) { text, delivery in
+      didRecognize = true
       performIfProcessingCaptureActive {
-        handleTranscriptionOutcome(.succeeded)
+        lastTranscript = text
+        resetTranscriptionPresentation()
+        presentFeedback(.init(.transcriptDelivered(delivery)))
         capture.latency?.mark(.readyForShortcut)
       }
     }
 
-    if didDispatch {
+    if didRecognize {
       if case .failed(let reason) = outcome {
         Logger(subsystem: Logger.subsystem, category: "RecordingController")
-          .error("Could not save pasted transcript to history: \(reason)")
+          .error("Could not save transcript to history: \(reason)")
       }
       return
     }
@@ -197,6 +201,11 @@ final class RecordingController: Sendable {
       handleTranscriptionOutcome(outcome)
       capture.latency?.mark(.readyForShortcut)
     }
+  }
+
+  func copyLastTranscript() -> Bool {
+    guard let lastTranscript else { return false }
+    return pasteboardWriter.copy(lastTranscript)
   }
 
   func handleStreamingPreviewStartupFailure() {
@@ -221,7 +230,7 @@ final class RecordingController: Sendable {
 
     switch outcome {
     case .succeeded:
-      presentFeedback(.init(.transcriptionSucceeded))
+      break
     case .empty:
       presentFeedback(.init(.emptyTranscription))
     case .failed(let message):
