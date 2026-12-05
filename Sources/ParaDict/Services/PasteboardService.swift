@@ -94,14 +94,15 @@ final class PasteboardService {
     pasteboard.setString(text)
   }
 
-  func copyAndPaste(_ text: String, latency: DictationLatency? = nil) {
+  @discardableResult
+  func copyAndPaste(_ text: String, latency: DictationLatency? = nil) -> Bool {
     let changeCountBefore = pasteboard.changeCount
     let savedContents = clipboardBeforePaste()
     latency?.mark(.clipboardSnapshotted)
 
     guard pasteboard.changeCount == changeCountBefore else {
       logger.error("Clipboard changed while preparing to paste")
-      return
+      return false
     }
 
     guard copy(text) else {
@@ -109,17 +110,18 @@ final class PasteboardService {
       if let savedContents, pasteboard.changeCount != changeCountBefore {
         pasteboard.restoreContents(savedContents)
       }
-      return
+      return false
     }
 
     let changeCountAfter = pasteboard.changeCount
     guard changeCountAfter != changeCountBefore else {
       logger.error("Copy did not change clipboard")
-      return
+      return false
     }
 
     pendingRestore = (savedContents, changeCountAfter)
-    if performPaste() {
+    let didDispatch = performPaste()
+    if didDispatch {
       latency?.mark(.pasteDispatched)
     }
 
@@ -127,6 +129,7 @@ final class PasteboardService {
     scheduler.schedule(after: 0.3) { [weak self] in
       self?.restorePasteboardContents(expectedChangeCount: changeCountAfter)
     }
+    return didDispatch
   }
 
   private func clipboardBeforePaste() -> PasteboardSnapshot? {

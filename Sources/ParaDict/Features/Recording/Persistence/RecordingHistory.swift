@@ -76,7 +76,11 @@ actor RecordingFileStore: Sendable {
     return loaded.sorted { $0.createdAt > $1.createdAt }
   }
 
-  func removeAudioFile(at url: URL) {
+  func removeAudioFiles(at urls: [URL]) {
+    for url in urls { removeAudioFile(at: url) }
+  }
+
+  private func removeAudioFile(at url: URL) {
     guard fileManager.fileExists(atPath: url.path) else { return }
     do {
       try fileManager.removeItem(at: url)
@@ -131,7 +135,7 @@ actor RecordingFileStore: Sendable {
     encoder.dateEncodingStrategy = .iso8601
     encoder.outputFormatting = .prettyPrinted
     let data = try encoder.encode(recording)
-    try data.write(to: metadataURL)
+    try data.write(to: metadataURL, options: .atomic)
   }
 
   private func saveSegments(
@@ -159,6 +163,7 @@ final class RecordingHistory: Sendable {
 
   private let fileStore: RecordingFileStore
   private let wavRetentionInterval: TimeInterval = 15 * 60  // 15 minutes
+  @ObservationIgnored private var retentionTask: Task<Void, Never>?
 
   init(
     fileStore: RecordingFileStore = RecordingFileStore(),
@@ -168,20 +173,22 @@ final class RecordingHistory: Sendable {
     self.recordings = initialRecordings
   }
 
+  deinit {
+    retentionTask?.cancel()
+  }
+
   // MARK: - CRUD
 
   func saveWithExistingAudio(_ recording: Recording) async throws {
     try await fileStore.saveWithExistingAudio(recording)
     recordings.removeAll { $0.id == recording.id }
     recordings.insert(recording, at: 0)
-    await performRetention()
   }
 
   func saveFailedRecording(_ recording: Recording) async throws {
     try await fileStore.saveFailedRecording(recording)
     recordings.removeAll { $0.id == recording.id }
     recordings.insert(recording, at: 0)
-    await performRetention()
   }
 
   func delete(_ recording: Recording) async throws {
@@ -216,10 +223,21 @@ final class RecordingHistory: Sendable {
 
   // MARK: - Retention
 
+  func startRetention() {
+    guard retentionTask == nil else { return }
+    retentionTask = Task(priority: .background) { [weak self] in
+      while !Task.isCancelled, self != nil {
+        await self?.performRetention()
+        do {
+          try await Task.sleep(for: .seconds(60))
+        } catch { return }
+      }
+    }
+  }
+
   func performRetention() async {
     let cutoff = Date().addingTimeInterval(-wavRetentionInterval)
-    for recording in recordings where recording.createdAt < cutoff && recording.hasAudioFile {
-      await fileStore.removeAudioFile(at: recording.audioURL)
-    }
+    let expired = recordings.filter { $0.createdAt < cutoff }.map(\.audioURL)
+    await fileStore.removeAudioFiles(at: expired)
   }
 }

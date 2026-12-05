@@ -2,6 +2,7 @@ import AppKit
 @preconcurrency import FluidAudio
 import Foundation
 import Observation
+import os
 
 @Observable
 @MainActor
@@ -173,7 +174,22 @@ final class RecordingController: Sendable {
   }
 
   func transcribe(_ capture: CompletedRecordingCapture) async {
-    let outcome = await transcriptionWorkflow.process(capture)
+    var didDispatch = false
+    let outcome = await transcriptionWorkflow.process(capture) {
+      didDispatch = true
+      performIfProcessingCaptureActive {
+        handleTranscriptionOutcome(.succeeded)
+        capture.latency?.mark(.readyForShortcut)
+      }
+    }
+
+    if didDispatch {
+      if case .failed(let reason) = outcome {
+        Logger(subsystem: Logger.subsystem, category: "RecordingController")
+          .error("Could not save pasted transcript to history: \(reason)")
+      }
+      return
+    }
 
     performIfProcessingCaptureActive {
       handleTranscriptionOutcome(outcome)

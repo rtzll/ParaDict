@@ -22,6 +22,7 @@ final class AppBootstrap {
   }
 
   func start() async {
+    recordingController.preloadModel()
     do {
       try await recordingHistory.loadAll()
     } catch {
@@ -29,7 +30,7 @@ final class AppBootstrap {
         "Failed to load recordings; continuing with empty in-memory history: \(error.localizedDescription)"
       )
     }
-    await recordingHistory.performRetention()
+    recordingHistory.startRetention()
 
     permissions.refresh()
 
@@ -37,7 +38,6 @@ final class AppBootstrap {
       await permissions.requestMicrophone()
     }
 
-    recordingController.preloadModel()
     wireHotkeyLifecycle()
 
     if permissions.accessibilityGranted {

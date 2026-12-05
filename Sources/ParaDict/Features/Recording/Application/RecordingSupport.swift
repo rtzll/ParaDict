@@ -66,7 +66,7 @@ protocol RecordingHistoryWriting: AnyObject {
 /// into the frontmost app. Default conformer: `PasteboardService`.
 @MainActor
 protocol PasteboardWriting: AnyObject {
-  func copyAndPaste(_ text: String, latency: DictationLatency?)
+  @discardableResult func copyAndPaste(_ text: String, latency: DictationLatency?) -> Bool
 }
 
 struct DictationLatency: Sendable {

@@ -25,7 +25,10 @@ final class RecordingTranscriptionWorkflow: Sendable {
     self.cleanupProvider = cleanupProvider
   }
 
-  func process(_ capture: CompletedRecordingCapture) async -> RecordingTranscriptionOutcome {
+  func process(
+    _ capture: CompletedRecordingCapture,
+    onPasteDispatched: () -> Void = {}
+  ) async -> RecordingTranscriptionOutcome {
     do {
       let result = try await provider.transcribe(audioURL: capture.audioURL)
       capture.latency?.mark(.transcriptionFinished)
@@ -43,7 +46,8 @@ final class RecordingTranscriptionWorkflow: Sendable {
         return .empty
       }
 
-      pasteboardWriter.copyAndPaste(finalResult.text, latency: capture.latency)
+      let didDispatch = pasteboardWriter.copyAndPaste(finalResult.text, latency: capture.latency)
+      if didDispatch { onPasteDispatched() }
 
       let recording = Recording.completed(
         id: capture.recordingId,
@@ -55,7 +59,8 @@ final class RecordingTranscriptionWorkflow: Sendable {
       )
 
       try await recordingHistory.saveWithExistingAudio(recording)
-      return .succeeded
+      return didDispatch
+        ? .succeeded : .failed("Could not paste the transcript. It was saved to history.")
     } catch {
       try? await recordingHistory.saveFailedRecording(
         Recording.failed(

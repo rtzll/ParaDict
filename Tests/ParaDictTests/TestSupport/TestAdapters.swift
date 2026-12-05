@@ -106,8 +106,9 @@ final class TestRecordingPersistence: RecordingHistoryWriting, @unchecked Sendab
 final class TestPasteboardWriter: PasteboardWriting, @unchecked Sendable {
   private(set) var copiedTexts: [String] = []
 
-  func copyAndPaste(_ text: String, latency: DictationLatency?) {
+  func copyAndPaste(_ text: String, latency: DictationLatency?) -> Bool {
     copiedTexts.append(text)
+    return true
   }
 }
 
