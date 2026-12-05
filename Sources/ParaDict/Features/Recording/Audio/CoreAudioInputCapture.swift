@@ -45,6 +45,8 @@ final class CoreAudioInputCapture: @unchecked Sendable {
   private var renderBuffer: UnsafeMutablePointer<Float>?
   private var monoBuffer: UnsafeMutablePointer<Float>?
   private var bufferCapacityFrames: UInt32 = 0
+  // Written by the render callback and read after those callbacks have drained.
+  private var capturedFrames = 0
 
   private var listenersInstalled = false
   private var hasReportedFailure = false
@@ -70,6 +72,7 @@ final class CoreAudioInputCapture: @unchecked Sendable {
     }
 
     hasReportedFailure = false
+    capturedFrames = 0
 
     do {
       if !isPrepared(for: deviceID) {
@@ -101,9 +104,10 @@ final class CoreAudioInputCapture: @unchecked Sendable {
     )
   }
 
-  func stopRecording() {
+  @discardableResult
+  func stopRecording() -> Int? {
     uninstallDeviceListeners()
-    guard isRecording || audioFile != nil else { return }
+    guard isRecording || audioFile != nil else { return nil }
 
     let wasRecording = isRecording
     isRecording = false
@@ -123,7 +127,8 @@ final class CoreAudioInputCapture: @unchecked Sendable {
       }
     }
 
-    closeOutputFile()
+    guard closeOutputFile() else { return nil }
+    return capturedFrames
   }
 
   func teardown() {
@@ -328,6 +333,12 @@ final class CoreAudioInputCapture: @unchecked Sendable {
       throw CoreAudioInputCaptureError.failedToSetFileFormat(status: clientStatus)
     }
 
+    // Prime the asynchronous writer before the real-time callback can run.
+    let writeStatus = ExtAudioFileWriteAsync(fileRef, 0, nil)
+    guard writeStatus == noErr else {
+      ExtAudioFileDispose(fileRef)
+      throw CoreAudioInputCaptureError.failedToPrepareFileWriter(status: writeStatus)
+    }
     audioFile = fileRef
   }
 
@@ -458,9 +469,6 @@ final class CoreAudioInputCapture: @unchecked Sendable {
 
     let rms = sqrtf(sumOfSquares / Float(frames))
     onRMS?(rms)
-    let chunkByteCount = frames * MemoryLayout<Float>.size
-    let chunk = Data(bytes: monoBuffer, count: chunkByteCount)
-    onAudioChunk?(chunk)
 
     var outputBufferList = AudioBufferList(
       mNumberBuffers: 1,
@@ -471,9 +479,14 @@ final class CoreAudioInputCapture: @unchecked Sendable {
       )
     )
 
-    let writeStatus = ExtAudioFileWrite(audioFile, inNumberFrames, &outputBufferList)
-    if writeStatus != noErr {
+    let writeStatus = ExtAudioFileWriteAsync(audioFile, inNumberFrames, &outputBufferList)
+    guard writeStatus == noErr else {
       reportFailureAsync("Failed to write audio data (\(writeStatus)).")
+      return noErr
+    }
+    capturedFrames += frames
+    if let onAudioChunk {
+      onAudioChunk(Data(bytes: monoBuffer, count: frames * MemoryLayout<Float>.stride))
     }
 
     return noErr
@@ -490,11 +503,15 @@ final class CoreAudioInputCapture: @unchecked Sendable {
     audioUnit != nil && isAudioUnitInitialized && currentDeviceID == deviceID
   }
 
-  private func closeOutputFile() {
-    if let file = audioFile {
-      ExtAudioFileDispose(file)
-      audioFile = nil
+  private func closeOutputFile() -> Bool {
+    guard let file = audioFile else { return false }
+    let status = ExtAudioFileDispose(file)
+    audioFile = nil
+    guard status == noErr else {
+      logger.error("Failed to finalize audio file (\(status))")
+      return false
     }
+    return true
   }
 
   private func teardownPreparedAudioUnit() throws {
@@ -744,6 +761,7 @@ enum CoreAudioInputCaptureError: LocalizedError {
   case failedToSetInputCallback(status: OSStatus)
   case failedToCreateOutputFile(status: OSStatus)
   case failedToSetFileFormat(status: OSStatus)
+  case failedToPrepareFileWriter(status: OSStatus)
   case failedToInitializeAudioUnit(status: OSStatus)
   case failedToStartAudioUnit(status: OSStatus)
   case failedToDisposeAudioUnit(status: OSStatus)
@@ -776,6 +794,8 @@ enum CoreAudioInputCaptureError: LocalizedError {
       return "Failed to create recording file (\(status))"
     case .failedToSetFileFormat(let status):
       return "Failed to configure recording file format (\(status))"
+    case .failedToPrepareFileWriter(let status):
+      return "Failed to prepare recording file writer (\(status))"
     case .failedToInitializeAudioUnit(let status):
       return "Failed to initialize audio capture (\(status))"
     case .failedToStartAudioUnit(let status):

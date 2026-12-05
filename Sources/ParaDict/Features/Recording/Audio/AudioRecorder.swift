@@ -19,6 +19,11 @@ enum RecordingState: Equatable, Sendable {
   }
 }
 
+struct StoppedAudioCapture: Sendable {
+  let url: URL
+  let frameCount: Int?
+}
+
 /// Thread-safe bridge for passing RMS meter values from CoreAudio's real-time
 /// callback thread to the MainActor-isolated AudioRecorder. Uses atomic-style
 /// access through os_unfair_lock so the audio thread never blocks.
@@ -97,7 +102,7 @@ final class AudioRecorder: Sendable {
         try capture.startRecording(toOutputFile: url, deviceID: resolvedDevice.deviceID)
       }
     } catch {
-      await runOnHardwareQueue {
+      _ = await runOnHardwareQueue {
         capture.stopRecording()
       }
       throw error
@@ -152,13 +157,17 @@ final class AudioRecorder: Sendable {
     return Double(min(max(normalized, 0), 1))
   }
 
-  func stopRecording() async -> URL? {
+  func stopRecording() async -> StoppedAudioCapture? {
     guard state.isRecording, !transitionInFlight else { return nil }
     transitionInFlight = true
     defer { transitionInFlight = false }
 
-    await stopCaptureAndTimer()
-    let url = recordingURL
+    let frameCount = await stopCaptureAndTimer()
+    guard let url = recordingURL else { return nil }
+    guard let frameCount else {
+      handleCaptureFailure(message: "Could not finalize the recording file.")
+      return nil
+    }
     recordingURL = nil
     recordingStartTime = nil
     meterLevel = 0
@@ -166,7 +175,7 @@ final class AudioRecorder: Sendable {
     onAudioChunk = nil
 
     state = .processing
-    return url
+    return StoppedAudioCapture(url: url, frameCount: frameCount)
   }
 
   func cancelRecording() async {
@@ -174,7 +183,7 @@ final class AudioRecorder: Sendable {
     transitionInFlight = true
     defer { transitionInFlight = false }
 
-    await stopCaptureAndTimer()
+    _ = await stopCaptureAndTimer()
 
     if let url = recordingURL {
       try? FileManager.default.removeItem(at: url)
@@ -218,27 +227,25 @@ final class AudioRecorder: Sendable {
     onRecordingInterrupted?(message)
   }
 
-  private func stopCaptureAndTimer() async {
+  private func stopCaptureAndTimer() async -> Int? {
     durationTimer?.invalidate()
     durationTimer = nil
 
-    if let capture {
-      await runOnHardwareQueue {
-        capture.stopRecording()
-      }
-    }
+    guard let capture else { return nil }
+    return await runOnHardwareQueue { capture.stopRecording() }
   }
 
-  private func runOnHardwareQueue(_ work: @escaping @Sendable () -> Void) async {
+  private func runOnHardwareQueue<T: Sendable>(_ work: @escaping @Sendable () -> T) async -> T {
     await withCheckedContinuation { continuation in
       hardwareQueue.async {
-        work()
-        continuation.resume()
+        continuation.resume(returning: work())
       }
     }
   }
 
-  private func runOnHardwareQueue<T>(_ work: @escaping @Sendable () throws -> T) async throws -> T {
+  private func runOnHardwareQueue<T: Sendable>(_ work: @escaping @Sendable () throws -> T)
+    async throws -> T
+  {
     try await withCheckedThrowingContinuation { continuation in
       hardwareQueue.async {
         do {

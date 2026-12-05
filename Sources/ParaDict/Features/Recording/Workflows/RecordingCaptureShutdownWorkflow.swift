@@ -5,7 +5,7 @@ protocol RecordingCaptureStopping: AnyObject {
   var currentDuration: TimeInterval { get }
   var actualSampleRate: Double { get }
   var actualInputDeviceName: String { get }
-  func stopRecording() async -> URL?
+  func stopRecording() async -> StoppedAudioCapture?
   func cancelRecording() async
   func reset()
 }
@@ -60,7 +60,7 @@ final class RecordingCaptureShutdownWorkflow: Sendable {
 
     let streamingSession = sessionRuntime.takeActiveStreamingSession()
     async let cancelPreview: Void? = streamingSession?.cancel()
-    let audioURL = await recorder.stopRecording()
+    let stoppedCapture = await recorder.stopRecording()
     latency.mark(.captureStopped)
     _ = await cancelPreview
 
@@ -69,7 +69,7 @@ final class RecordingCaptureShutdownWorkflow: Sendable {
     else { return nil }
 
     mediaPlayback.beginRestoration(latency: latency)
-    guard let audioURL else {
+    guard let stoppedCapture else {
       clearRecordingPresentation()
       recorder.reset()
       sessionRuntime.clearActiveCapture()
@@ -81,9 +81,9 @@ final class RecordingCaptureShutdownWorkflow: Sendable {
     sessionRuntime.clearActiveCapture()
 
     return CompletedRecordingCapture(
-      audioURL: audioURL,
+      audioURL: stoppedCapture.url,
       recordingId: recordingId,
-      duration: duration,
+      duration: stoppedCapture.frameCount.map { Double($0) / sampleRate } ?? duration,
       sampleRate: sampleRate,
       inputDeviceName: inputDeviceName,
       latency: latency
@@ -91,7 +91,7 @@ final class RecordingCaptureShutdownWorkflow: Sendable {
   }
 
   func stopCaptureForCancellation() async -> URL? {
-    let audioURL = await recorder.stopRecording()
+    let audioURL = await recorder.stopRecording()?.url
     await mediaPlayback.restoreAfterRecording()
     await cancelStreamingSession()
     clearRecordingPresentation()

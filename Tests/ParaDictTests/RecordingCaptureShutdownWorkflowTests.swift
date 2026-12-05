@@ -148,11 +148,11 @@ private final class WorkflowStoppingRecorder: RecordingCaptureStopping, @uncheck
   private(set) var cancelRecordingCalls = 0
   private(set) var resetCalls = 0
 
-  func stopRecording() async -> URL? {
+  func stopRecording() async -> StoppedAudioCapture? {
     onStop?()
     eventLog?.append("capture-stop")
     stopRecordingCalls += 1
-    return stopRecordingResult
+    return stopRecordingResult.map { StoppedAudioCapture(url: $0, frameCount: nil) }
   }
 
   func cancelRecording() async {
