@@ -64,7 +64,7 @@ extension TranscriptionProviding {
 /// Default conformer: `RecordingHistory`.
 @MainActor
 protocol RecordingHistoryWriting: AnyObject {
-  func saveWithExistingAudio(_ recording: Recording) async throws
+  func saveCompletedRecording(_ recording: Recording) async -> RecordingSaveOutcome
   func saveFailedRecording(_ recording: Recording) async throws
   func discardCapture(at audioURL: URL) async
 }

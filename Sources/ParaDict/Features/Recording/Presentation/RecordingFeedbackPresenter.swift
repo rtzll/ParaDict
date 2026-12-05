@@ -11,6 +11,8 @@ struct RecordingFeedback: Equatable, Sendable {
     case recordingCanceled
     case recordingInterrupted(String)
     case transcriptDelivered(TranscriptDelivery)
+    case transcriptSaveFailed(String)
+    case transcriptExportFailed(String)
     case emptyTranscription
     case transcriptionFailed(String)
     case recordingLimitWarning(remainingSeconds: Int)
@@ -101,6 +103,12 @@ final class RecordingFeedbackPresenter: Sendable, RecordingFeedbackPresenting {
         ),
         duration: 3
       )
+    case .transcriptSaveFailed(let message):
+      showTopLevelToast(
+        ToastMessage(type: .warning, title: "Transcript Not Saved", message: message))
+    case .transcriptExportFailed(let message):
+      showTopLevelToast(
+        ToastMessage(type: .warning, title: "Transcript Export Failed", message: message))
     case .emptyTranscription:
       showOverlayStatus(
         OverlayStatus(

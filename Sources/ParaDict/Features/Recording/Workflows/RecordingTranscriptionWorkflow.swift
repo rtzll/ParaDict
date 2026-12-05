@@ -1,9 +1,9 @@
 import Foundation
 
 enum RecordingTranscriptionOutcome: Equatable, Sendable {
-  case succeeded
+  case recognized(delivery: TranscriptDelivery, saving: RecordingSaveOutcome)
   case empty
-  case failed(String)
+  case recognitionFailed(String)
 }
 
 @MainActor
@@ -29,38 +29,9 @@ final class RecordingTranscriptionWorkflow: Sendable {
     _ capture: CompletedRecordingCapture,
     onDelivery: (String, TranscriptDelivery) -> Void = { _, _ in }
   ) async -> RecordingTranscriptionOutcome {
+    let result: TranscriptionResult
     do {
-      let result = try await provider.transcribe(capture)
-      capture.latency?.mark(.transcriptionFinished)
-
-      guard !result.text.isEmpty else {
-        await recordingHistory.discardCapture(at: capture.audioURL)
-        return .empty
-      }
-
-      let finalResult = await applyingCleanup(to: result)
-      capture.latency?.mark(.cleanupFinished)
-
-      guard !finalResult.text.isEmpty else {
-        await recordingHistory.discardCapture(at: capture.audioURL)
-        return .empty
-      }
-
-      let delivery = pasteboardWriter.copyAndPaste(
-        finalResult.text, to: capture.pasteDestination, latency: capture.latency)
-      onDelivery(finalResult.text, delivery)
-
-      let recording = Recording.completed(
-        id: capture.recordingId,
-        audioURL: capture.audioURL,
-        transcriptionResult: finalResult,
-        duration: capture.duration,
-        sampleRate: capture.sampleRate,
-        inputDeviceName: capture.inputDeviceName
-      )
-
-      try await recordingHistory.saveWithExistingAudio(recording)
-      return .succeeded
+      result = try await provider.transcribe(capture)
     } catch {
       try? await recordingHistory.saveFailedRecording(
         Recording.failed(
@@ -69,8 +40,38 @@ final class RecordingTranscriptionWorkflow: Sendable {
           sampleRate: capture.sampleRate,
           inputDeviceName: capture.inputDeviceName
         ))
-      return .failed(error.localizedDescription)
+      return .recognitionFailed(error.localizedDescription)
     }
+    capture.latency?.mark(.transcriptionFinished)
+
+    guard !result.text.isEmpty else {
+      await recordingHistory.discardCapture(at: capture.audioURL)
+      return .empty
+    }
+
+    let finalResult = await applyingCleanup(to: result)
+    capture.latency?.mark(.cleanupFinished)
+
+    guard !finalResult.text.isEmpty else {
+      await recordingHistory.discardCapture(at: capture.audioURL)
+      return .empty
+    }
+
+    let delivery = pasteboardWriter.copyAndPaste(
+      finalResult.text, to: capture.pasteDestination, latency: capture.latency)
+    onDelivery(finalResult.text, delivery)
+
+    let recording = Recording.completed(
+      id: capture.recordingId,
+      audioURL: capture.audioURL,
+      transcriptionResult: finalResult,
+      duration: capture.duration,
+      sampleRate: capture.sampleRate,
+      inputDeviceName: capture.inputDeviceName
+    )
+
+    let saving = await recordingHistory.saveCompletedRecording(recording)
+    return .recognized(delivery: delivery, saving: saving)
   }
 
   /// Runs the transcript through the cleanup model when one is available;

@@ -30,7 +30,7 @@ struct RecordingTranscriptionWorkflowTests {
         fileSize: 8
       ))
 
-    #expect(outcome == .succeeded)
+    #expect(outcome == .recognized(delivery: .dispatched, saving: .saved))
     #expect(pasteboard.copiedTexts == ["hello world"])
     #expect(recordings.completedRecordings.count == 1)
     #expect(recordings.failedRecordings.isEmpty)
@@ -89,14 +89,14 @@ struct RecordingTranscriptionWorkflowTests {
         fileSize: 6
       ))
 
-    #expect(outcome == .failed("transcriber exploded"))
+    #expect(outcome == .recognitionFailed("transcriber exploded"))
     #expect(pasteboard.copiedTexts.isEmpty)
     #expect(recordings.completedRecordings.isEmpty)
     #expect(recordings.failedRecordings.count == 1)
     #expect(recordings.failedRecordings[0].id == "recording-failure")
   }
 
-  @Test func persistenceFailureDowngradesToFailedRecording() async throws {
+  @Test func persistenceFailurePreservesTheRecognitionAndDeliveryOutcome() async throws {
     let provider = TestTranscriptionProvider()
     provider.result = TranscriptionResult(
       text: "hello world",
@@ -125,11 +125,10 @@ struct RecordingTranscriptionWorkflowTests {
         fileSize: 8
       ))
 
-    #expect(outcome == .failed("save failed"))
+    #expect(outcome == .recognized(delivery: .dispatched, saving: .failed("save failed")))
     #expect(pasteboard.copiedTexts == ["hello world"])
     #expect(recordings.completedRecordings.isEmpty)
-    #expect(recordings.failedRecordings.count == 1)
-    #expect(recordings.failedRecordings[0].id == "recording-save-error")
+    #expect(recordings.failedRecordings.isEmpty)
   }
 
   @Test func cleanupReplacesTextForPasteAndHistory() async throws {
@@ -159,7 +158,7 @@ struct RecordingTranscriptionWorkflowTests {
         fileSize: 8
       ))
 
-    #expect(outcome == .succeeded)
+    #expect(outcome == .recognized(delivery: .dispatched, saving: .saved))
     #expect(cleanup.receivedTexts == ["hello world"])
     #expect(pasteboard.copiedTexts == ["Hello, world!"])
     #expect(recordings.completedRecordings.count == 1)
@@ -194,7 +193,7 @@ struct RecordingTranscriptionWorkflowTests {
         fileSize: 8
       ))
 
-    #expect(outcome == .succeeded)
+    #expect(outcome == .recognized(delivery: .dispatched, saving: .saved))
     #expect(pasteboard.copiedTexts == ["hello world"])
     #expect(recordings.completedRecordings[0].transcription?.text == "hello world")
     #expect(recordings.completedRecordings[0].transcription?.rawText == nil)
@@ -259,7 +258,7 @@ struct RecordingTranscriptionWorkflowTests {
         fileSize: 8
       ))
 
-    #expect(outcome == .succeeded)
+    #expect(outcome == .recognized(delivery: .dispatched, saving: .saved))
     #expect(pasteboard.copiedTexts == ["hello world"])
   }
 

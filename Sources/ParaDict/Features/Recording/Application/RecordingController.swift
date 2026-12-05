@@ -2,7 +2,6 @@ import AppKit
 @preconcurrency import FluidAudio
 import Foundation
 import Observation
-import os
 
 @Observable
 @MainActor
@@ -178,9 +177,7 @@ final class RecordingController: Sendable {
   }
 
   func transcribe(_ capture: CompletedRecordingCapture) async {
-    var didRecognize = false
     let outcome = await transcriptionWorkflow.process(capture) { text, delivery in
-      didRecognize = true
       performIfProcessingCaptureActive {
         lastTranscript = text
         resetTranscriptionPresentation()
@@ -189,17 +186,25 @@ final class RecordingController: Sendable {
       }
     }
 
-    if didRecognize {
-      if case .failed(let reason) = outcome {
-        Logger(subsystem: Logger.subsystem, category: "RecordingController")
-          .error("Could not save transcript to history: \(reason)")
-      }
+    if case .recognized(_, let saving) = outcome {
+      handleHistorySave(saving)
       return
     }
 
     performIfProcessingCaptureActive {
       handleTranscriptionOutcome(outcome)
       capture.latency?.mark(.readyForShortcut)
+    }
+  }
+
+  private func handleHistorySave(_ saving: RecordingSaveOutcome) {
+    switch saving {
+    case .saved:
+      break
+    case .exportFailed(let message):
+      presentFeedback(.init(.transcriptExportFailed(message)))
+    case .failed(let message):
+      presentFeedback(.init(.transcriptSaveFailed(message)))
     }
   }
 
@@ -229,11 +234,11 @@ final class RecordingController: Sendable {
     resetTranscriptionPresentation()
 
     switch outcome {
-    case .succeeded:
+    case .recognized:
       break
     case .empty:
       presentFeedback(.init(.emptyTranscription))
-    case .failed(let message):
+    case .recognitionFailed(let message):
       presentFeedback(.init(.transcriptionFailed(message)))
     }
   }

@@ -2,6 +2,12 @@ import Foundation
 import Observation
 import os.log
 
+enum RecordingSaveOutcome: Equatable, Sendable {
+  case saved
+  case exportFailed(String)
+  case failed(String)
+}
+
 actor RecordingFileStore: Sendable {
   private let fileManager = FileManager.default
   private let logger = Logger(subsystem: Logger.subsystem, category: "RecordingStore")
@@ -22,17 +28,16 @@ actor RecordingFileStore: Sendable {
     }
   }
 
-  func saveWithExistingAudio(_ recording: Recording) throws {
-    guard fileManager.fileExists(atPath: recording.audioURL.path) else {
-      throw NSError(
-        domain: "RecordingStore",
-        code: 2,
-        userInfo: [NSLocalizedDescriptionKey: "Audio file does not exist"]
-      )
-    }
-
+  func saveCompletedRecording(_ recording: Recording) throws -> RecordingSaveOutcome {
+    // History reads the complete transcript and segments from this atomic record.
     try saveMetadata(recording)
-    try saveTranscriptionFiles(recording)
+    do {
+      try saveTranscriptionFiles(recording)
+      return .saved
+    } catch {
+      logger.error("Could not export transcript files: \(error.localizedDescription)")
+      return .exportFailed(error.localizedDescription)
+    }
   }
 
   func saveFailedRecording(_ recording: Recording) throws {
@@ -152,7 +157,7 @@ actor RecordingFileStore: Sendable {
     let encoder = JSONEncoder()
     encoder.outputFormatting = .prettyPrinted
     let data = try encoder.encode(result)
-    try data.write(to: segmentsURL)
+    try data.write(to: segmentsURL, options: .atomic)
   }
 }
 
@@ -179,16 +184,26 @@ final class RecordingHistory: Sendable {
 
   // MARK: - CRUD
 
-  func saveWithExistingAudio(_ recording: Recording) async throws {
-    try await fileStore.saveWithExistingAudio(recording)
+  func saveCompletedRecording(_ recording: Recording) async -> RecordingSaveOutcome {
+    let outcome: RecordingSaveOutcome
+    do {
+      outcome = try await fileStore.saveCompletedRecording(recording)
+    } catch {
+      outcome = .failed(error.localizedDescription)
+    }
+    insertRecording(recording)
+    return outcome
+  }
+
+  private func insertRecording(_ recording: Recording) {
     recordings.removeAll { $0.id == recording.id }
-    recordings.insert(recording, at: 0)
+    let index = recordings.firstIndex { $0.createdAt <= recording.createdAt } ?? recordings.endIndex
+    recordings.insert(recording, at: index)
   }
 
   func saveFailedRecording(_ recording: Recording) async throws {
     try await fileStore.saveFailedRecording(recording)
-    recordings.removeAll { $0.id == recording.id }
-    recordings.insert(recording, at: 0)
+    insertRecording(recording)
   }
 
   func delete(_ recording: Recording) async throws {

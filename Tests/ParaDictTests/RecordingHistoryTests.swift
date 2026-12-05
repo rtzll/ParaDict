@@ -31,6 +31,26 @@ struct RecordingHistoryTests {
     #expect(history.statistics.totalRecordings == 51)
   }
 
+  @Test func exportFailureStillLeavesACompleteHistoryRecord() async throws {
+    let recording = makeRecording(id: UUID().uuidString, duration: 12, text: "Still available")
+    defer { try? FileManager.default.removeItem(at: recording.storageDirectory) }
+    let blockedExport = recording.storageDirectory.appendingPathComponent("transcript.txt")
+    try FileManager.default.createDirectory(at: blockedExport, withIntermediateDirectories: true)
+    let history = RecordingHistory()
+
+    let outcome = await history.saveCompletedRecording(recording)
+    guard case .exportFailed = outcome else {
+      Issue.record("Expected the blocked transcript export to fail")
+      return
+    }
+    let decoder = JSONDecoder()
+    decoder.dateDecodingStrategy = .iso8601
+    let metadataURL = recording.storageDirectory.appendingPathComponent("metadata.json")
+    let reloaded = try decoder.decode(Recording.self, from: Data(contentsOf: metadataURL))
+    #expect(reloaded.status == .completed)
+    #expect(reloaded.transcription?.text == "Still available")
+  }
+
   private func makeRecording(
     id: String,
     duration: TimeInterval,

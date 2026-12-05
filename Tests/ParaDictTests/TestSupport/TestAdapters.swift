@@ -85,12 +85,13 @@ final class TestRecordingPersistence: RecordingHistoryWriting, @unchecked Sendab
   private(set) var failedRecordings: [Recording] = []
   private(set) var discardedAudioURLs: [URL] = []
 
-  func saveWithExistingAudio(_ recording: Recording) async throws {
+  func saveCompletedRecording(_ recording: Recording) async -> RecordingSaveOutcome {
     onCompletedSave?()
     if let completedSaveError {
-      throw completedSaveError
+      return .failed(completedSaveError.localizedDescription)
     }
     completedRecordings.append(recording)
+    return .saved
   }
 
   func saveFailedRecording(_ recording: Recording) async throws {
