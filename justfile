@@ -29,6 +29,11 @@ dev: kill package
     rm -rf build/{{app_name}}.app
     open "{{install_path}}"
 
+# Open the installed app without rebuilding
+[group('dev')]
+run:
+    open "{{install_path}}"
+
 # Debug build
 [group('build')]
 build:
