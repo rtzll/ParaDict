@@ -2,7 +2,7 @@
 
 A macOS menu bar app for fast local transcription via [Parakeet Ultra](https://huggingface.co/FluidInference/parakeet-ultra-coreml). Press a hotkey, speak, press again — pasted into the focused window. A cursor-following overlay shows the live preview as you speak. ParaDict was originally based on [MiniWhisper](https://github.com/andyhtran/MiniWhisper).
 
-<video src="https://github.com/user-attachments/assets/b60cf8ef-7ace-4158-8d3c-66ac6920cf18" width="800"></video>
+![ParaDict's live transcription overlay following the cursor](docs/media/paradict-demo.gif)
 
 ## Run
 
