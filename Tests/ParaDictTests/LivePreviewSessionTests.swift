@@ -5,7 +5,7 @@ import Testing
 
 @MainActor
 struct LivePreviewSessionTests {
-  @Test func transientFailureRecoversOnTheNextScheduledPass() async {
+  @Test func firstPreviewUsesAudioArrivalAndRetriesOnTheNextScheduledPass() async {
     let transcriber = RecoveringLivePreviewTranscriber()
     let clock = ManualLivePreviewClock()
     let session = LivePreviewSession(
@@ -23,10 +23,10 @@ struct LivePreviewSessionTests {
     await session.startPrepared(inputSampleRate: 16_000) { update in
       updates.append(update)
     }
-    await session.accept(audioData(sampleCount: 16_000))
+    await session.accept(audioData(sampleCount: 8_000))
+    #expect(await transcriber.callCount == 0)
+    await session.accept(audioData(sampleCount: 8_000))
 
-    await clock.waitUntilScheduled()
-    await clock.tick()
     await transcriber.waitUntilCallCount(1)
 
     await clock.waitUntilScheduled()

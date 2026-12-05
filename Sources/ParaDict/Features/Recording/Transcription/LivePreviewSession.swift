@@ -59,9 +59,9 @@ actor LivePreviewSession {
 
   private var transcriptionPass: LivePreviewTranscriptionPass?
   private var chunkPumpTask: Task<Void, Never>?
-  private var transcriptionLoopTask: Task<Void, Never>?
+  private var transcriptionTask: Task<Void, Never>?
+  private var lastPassStartedAt: ContinuousClock.Instant?
   private var audioBuffer = StreamingAudioBuffer()
-  private var isTranscribing = false
   private var onPreviewUpdate: (@MainActor (StreamingPreviewUpdate) -> Void)?
 
   init(
@@ -121,7 +121,7 @@ actor LivePreviewSession {
       inputSampleRate: inputSampleRate,
       outputSampleRate: Self.previewSampleRate
     )
-    self.isTranscribing = false
+    lastPassStartedAt = nil
     agreementEngine.reset()
 
     chunkPumpTask = Task { [chunkSource] in
@@ -130,16 +130,6 @@ actor LivePreviewSession {
       }
     }
 
-    transcriptionLoopTask = Task {
-      while !Task.isCancelled {
-        do {
-          try await clock.wait(for: agreementConfig.transcribeIntervalSeconds)
-        } catch {
-          return
-        }
-        await self.runTranscriptionPass()
-      }
-    }
   }
 
   func cancel() async {
@@ -148,14 +138,13 @@ actor LivePreviewSession {
     chunkPumpTask?.cancel()
     chunkPumpTask = nil
     audioBuffer.reset()
-    isTranscribing = false
     agreementEngine.reset()
     transcriptionPass = nil
   }
 
   func stopPreview() {
-    transcriptionLoopTask?.cancel()
-    transcriptionLoopTask = nil
+    transcriptionTask?.cancel()
+    transcriptionTask = nil
     onPreviewUpdate = nil
   }
 
@@ -179,26 +168,54 @@ actor LivePreviewSession {
 
   private func append(chunk: Data) {
     audioBuffer.append(chunk: chunk)
+    schedulePreviewIfReady()
   }
 
-  private func runTranscriptionPass() async {
-    guard !Task.isCancelled, !isTranscribing else { return }
-    guard let transcriptionPass else { return }
+  private var seekTime: Double {
+    agreementEngine.hypothesisStartTime > 0
+      ? agreementEngine.hypothesisStartTime : agreementEngine.confirmedEndTime
+  }
 
-    let absoluteSampleCount = audioBuffer.absoluteSampleCount
+  private func schedulePreviewIfReady() {
     guard
+      transcriptionTask == nil, onPreviewUpdate != nil,
       audioBuffer.hasEnoughAudioToProcess(
         inputSampleRate: Self.previewSampleRate,
         minNewAudioSeconds: 0.5
-      )
+      ),
+      audioBuffer.sampleCount(startingAt: seekTime, sampleRate: Self.previewSampleRate)
+        >= Int(Self.previewSampleRate)
     else { return }
 
-    isTranscribing = true
-    defer { isTranscribing = false }
+    let remainingSeconds: TimeInterval
+    if let lastPassStartedAt {
+      let elapsed = lastPassStartedAt.duration(to: .now).components
+      remainingSeconds =
+        agreementConfig.transcribeIntervalSeconds
+        - Double(elapsed.seconds) - Double(elapsed.attoseconds) / 1e18
+    } else {
+      remainingSeconds = 0
+    }
 
-    let seekTime =
-      agreementEngine.hypothesisStartTime > 0
-      ? agreementEngine.hypothesisStartTime : agreementEngine.confirmedEndTime
+    transcriptionTask = Task {
+      if remainingSeconds > 0 {
+        do { try await clock.wait(for: remainingSeconds) } catch {
+          if !Task.isCancelled { transcriptionTask = nil }
+          return
+        }
+      }
+      guard !Task.isCancelled else { return }
+      lastPassStartedAt = .now
+      await runTranscriptionPass()
+      guard !Task.isCancelled else { return }
+      transcriptionTask = nil
+      schedulePreviewIfReady()
+    }
+  }
+
+  private func runTranscriptionPass() async {
+    guard let transcriptionPass else { return }
+    let absoluteSampleCount = audioBuffer.absoluteSampleCount
     guard
       let window = audioBuffer.transcriptionWindow(
         startingAt: seekTime,

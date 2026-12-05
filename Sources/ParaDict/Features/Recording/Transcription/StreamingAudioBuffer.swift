@@ -160,6 +160,10 @@ struct StreamingAudioBuffer {
     return absoluteSampleCount >= Int(inputSampleRate)
   }
 
+  func sampleCount(startingAt time: Double, sampleRate: Double) -> Int {
+    max(0, absoluteSampleCount - max(trimmedSampleCount, Int(time * sampleRate)))
+  }
+
   func transcriptionWindow(
     startingAt seekTime: Double,
     inputSampleRate: Double,
