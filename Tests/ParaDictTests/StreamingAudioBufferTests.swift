@@ -17,8 +17,9 @@ struct StreamingAudioBufferTests {
       buffer.trim(beforeAbsoluteSample: max(0, buffer.absoluteSampleCount - 5_000))
     }
 
-    let completed = buffer.finishInput(expectedFrameCount: input.count)
-    let samples = try #require(completed)
+    let complete = buffer.finishInput(expectedFrameCount: input.count)
+    #expect(complete)
+    let samples = try #require(buffer.completeRecording)
     let reference = try AudioConverter().resample(input, from: rate)
     #expect(samples.count == reference.count)
     let maximumError = zip(samples, reference).map { abs($0 - $1) }.max() ?? 0
@@ -28,7 +29,18 @@ struct StreamingAudioBufferTests {
   @Test func incompleteMemoryAudioFallsBackToFile() {
     var buffer = StreamingAudioBuffer()
     buffer.append(chunk: data([0.1, 0.2, 0.3]))
-    #expect(buffer.finishInput(expectedFrameCount: 6) == nil)
+    let complete = buffer.finishInput(expectedFrameCount: 6)
+    #expect(!complete)
+  }
+
+  @Test func longerAudioDoesNotKeepASecondCompleteCopyInMemory() {
+    let frames = ASRConfig.default.streamingThreshold + 1
+    var buffer = StreamingAudioBuffer()
+    buffer.append(chunk: Data(count: frames * MemoryLayout<Float>.stride))
+    let complete = buffer.finishInput(expectedFrameCount: frames)
+    #expect(complete)
+    #expect(buffer.completeRecording == nil)
+    #expect(buffer.absoluteSampleCount == frames)
   }
 
   @Test func appendsChunksAndBuildsWindowFromSeekTime() throws {

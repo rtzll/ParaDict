@@ -1,4 +1,5 @@
 import AVFAudio
+import FluidAudio
 import Foundation
 import os
 
@@ -95,8 +96,9 @@ struct StreamingTranscriptionWindow: Equatable, Sendable {
 
 struct StreamingAudioBuffer {
   private var samples: [Float] = []
-  private var completeRecording: [Float]? = []
-  private var completeRecordingLimit = 60 * 16_000
+  private(set) var completeRecording: [Float]? = []
+  // Keep the existing disk-backed route for recordings above FluidAudio's file threshold.
+  private let completeRecordingLimit = ASRConfig.default.streamingThreshold
   private var converter: StreamingPCMConverter?
   private var conversionIsValid = true
   private var inputFrameCount = 0
@@ -107,7 +109,6 @@ struct StreamingAudioBuffer {
 
   mutating func reset(inputSampleRate: Double = 16_000, outputSampleRate: Double = 16_000) {
     self = StreamingAudioBuffer()
-    completeRecordingLimit = 60 * Int(outputSampleRate)
     if inputSampleRate != outputSampleRate {
       converter = StreamingPCMConverter(inputRate: inputSampleRate, outputRate: outputSampleRate)
       conversionIsValid = converter != nil
@@ -133,16 +134,15 @@ struct StreamingAudioBuffer {
     }
   }
 
-  mutating func finishInput(expectedFrameCount: Int) -> [Float]? {
+  mutating func finishInput(expectedFrameCount: Int) -> Bool {
     guard conversionIsValid, inputFrameCount == expectedFrameCount, inputFrameCount > 0 else {
-      return nil
+      return false
     }
     if let converter {
-      guard let tail = converter.finish() else { return nil }
+      guard let tail = converter.finish() else { return false }
       append(samples: tail)
     }
-    guard let completeRecording, !completeRecording.isEmpty else { return nil }
-    return completeRecording
+    return absoluteSampleCount > 0
   }
 
   private mutating func append(samples newSamples: [Float]) {
@@ -162,6 +162,15 @@ struct StreamingAudioBuffer {
 
   func sampleCount(startingAt time: Double, sampleRate: Double) -> Int {
     max(0, absoluteSampleCount - max(trimmedSampleCount, Int(time * sampleRate)))
+  }
+
+  func unpaddedTail(startingAt time: Double, sampleRate: Double) -> StreamingTranscriptionWindow? {
+    let startSample = Int(time * sampleRate)
+    guard startSample >= trimmedSampleCount, startSample < absoluteSampleCount else { return nil }
+    return StreamingTranscriptionWindow(
+      samples: Array(samples[(startSample - trimmedSampleCount)...]),
+      timeOffset: Double(startSample) / sampleRate
+    )
   }
 
   func transcriptionWindow(

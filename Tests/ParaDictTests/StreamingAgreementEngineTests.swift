@@ -82,6 +82,27 @@ struct StreamingAgreementEngineTests {
     #expect(engine.hypothesisStartTime == hypothesisStartTime)
   }
 
+  @Test func confirmationIncludesOnlyWordsSharedByEveryRecentPass() {
+    var engine = StreamingAgreementEngine()
+    let first = makeWords(["This", "is", "the", "long", "first", "sentence."])
+    let longer =
+      first
+      + makeWords(
+        [
+          "This", "is", "the", "second", "sentence.",
+          "This", "is", "the", "third", "sentence.",
+        ], startTime: 1.5)
+
+    _ = engine.process(words: Array(first.prefix(5)), confidence: 0.9)
+    _ = engine.process(words: first, confidence: 0.9)
+    _ = engine.process(words: longer, confidence: 0.9)
+    let early = engine.process(words: longer, confidence: 0.9)
+    #expect(early.newlyConfirmedText.isEmpty)
+
+    let stable = engine.process(words: longer, confidence: 0.9)
+    #expect(stable.newlyConfirmedText == "This is the long first sentence.")
+  }
+
   @Test func lowConfidencePassDoesNotAdvanceUnconfirmedSeekTime() {
     var engine = StreamingAgreementEngine()
     let words = makeWords(

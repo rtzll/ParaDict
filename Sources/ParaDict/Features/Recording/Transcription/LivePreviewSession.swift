@@ -148,7 +148,7 @@ actor LivePreviewSession {
     onPreviewUpdate = nil
   }
 
-  func finishInput(expectedFrameCount: Int?) async -> [Float]? {
+  func finishInput(expectedFrameCount: Int?) async -> StreamingCaptureAudio? {
     stopPreview()
     chunkSource.finish()
     defer {
@@ -163,7 +163,13 @@ actor LivePreviewSession {
     }
     // The writer's frame count verifies that the bounded preview stream never dropped a chunk.
     await chunkPumpTask.value
-    return audioBuffer.finishInput(expectedFrameCount: expectedFrameCount)
+    guard audioBuffer.finishInput(expectedFrameCount: expectedFrameCount) else { return nil }
+    return StreamingCaptureAudio(
+      completeSamples: audioBuffer.completeRecording,
+      tail: ConfirmedTranscriptionTail.make(
+        confirmedWords: agreementEngine.confirmedWords, buffer: audioBuffer,
+        sampleRate: Self.previewSampleRate)
+    )
   }
 
   private func append(chunk: Data) {
@@ -256,10 +262,9 @@ actor LivePreviewSession {
       }
       guard !Task.isCancelled else { return }
 
-      let trimSample = max(
-        0,
-        Int(agreementEngine.hypothesisStartTime * Self.previewSampleRate)
-      )
+      let trimTime =
+        ConfirmedTranscriptionTail.overlapStart(for: agreementEngine.confirmedWords) ?? 0
+      let trimSample = Int(trimTime * Self.previewSampleRate)
       audioBuffer.trim(beforeAbsoluteSample: trimSample)
     } catch {
       // Keep recording alive; preview can recover on the next pass.

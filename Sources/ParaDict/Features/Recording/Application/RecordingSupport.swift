@@ -78,8 +78,10 @@ protocol PasteboardWriting: AnyObject {
 
 struct DictationLatency: Sendable {
   enum Stage: String {
-    case stopAccepted, captureStopped, mediaRestored, transcriptionFinished, cleanupFinished
-    case clipboardSnapshotted, pasteDispatched, readyForShortcut
+    case stopRequested, stopAccepted, captureStopped, mediaRestored, transcriptionFinished,
+      cleanupFinished
+    case audioPrepared, tailAccepted, tailRejected, clipboardSnapshotted, pasteDispatched,
+      readyForShortcut
   }
 
   private static let logger = Logger(subsystem: Logger.subsystem, category: "DictationLatency")
@@ -101,7 +103,7 @@ struct CompletedRecordingCapture: Sendable {
   let sampleRate: Double
   let inputDeviceName: String
   var latency: DictationLatency? = nil
-  var audioSamples: [Float]? = nil
+  var streamedAudio: StreamingCaptureAudio? = nil
 }
 
 extension ParakeetProvider: TranscriptionProviding {}

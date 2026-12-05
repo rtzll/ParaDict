@@ -39,14 +39,17 @@ final class ParakeetProvider {
   }
 
   func transcribe(audioURL: URL) async throws -> TranscriptionResult {
-    try await transcribe(audioURL: audioURL, samples: nil)
+    try await transcribe(audioURL: audioURL, streamedAudio: nil, latency: nil)
   }
 
   func transcribe(_ capture: CompletedRecordingCapture) async throws -> TranscriptionResult {
-    try await transcribe(audioURL: capture.audioURL, samples: capture.audioSamples)
+    try await transcribe(
+      audioURL: capture.audioURL, streamedAudio: capture.streamedAudio, latency: capture.latency)
   }
 
-  private func transcribe(audioURL: URL, samples: [Float]?) async throws -> TranscriptionResult {
+  private func transcribe(
+    audioURL: URL, streamedAudio: StreamingCaptureAudio?, latency: DictationLatency?
+  ) async throws -> TranscriptionResult {
     try await initialize()
 
     guard let loadedModel else {
@@ -55,9 +58,24 @@ final class ParakeetProvider {
 
     let startTime = Date()
 
+    if let tail = streamedAudio?.tail {
+      if let segment = await transcribeTail(
+        tail, models: loadedModel.models, manager: loadedModel.manager)
+      {
+        try Task.checkCancellation()
+        latency?.mark(.tailAccepted)
+        return TranscriptionResult(
+          text: segment.text, segments: [segment], language: "en",
+          duration: Date().timeIntervalSince(startTime), model: "parakeet-ultra"
+        )
+      }
+      try Task.checkCancellation()
+      latency?.mark(.tailRejected)
+    }
+
     var decoderState = try TdtDecoderState(decoderLayers: loadedModel.models.version.decoderLayers)
     let result: ASRResult
-    if let samples {
+    if let samples = streamedAudio?.completeSamples {
       do {
         result = try await loadedModel.manager.transcribe(samples, decoderState: &decoderState)
       } catch {
@@ -78,6 +96,28 @@ final class ParakeetProvider {
       language: "en",
       duration: processingTime,
       model: "parakeet-ultra"
+    )
+  }
+
+  private func transcribeTail(
+    _ tail: ConfirmedTranscriptionTail, models: AsrModels, manager: AsrManager
+  ) async -> TranscriptionSegment? {
+    guard
+      var state = try? TdtDecoderState(decoderLayers: models.version.decoderLayers),
+      let result = try? await manager.transcribe(tail.window.samples, decoderState: &state)
+    else { return nil }
+    let recognized = StreamingTokenWordConverter().words(
+      from: result.tokenTimings ?? [], timeOffset: tail.window.timeOffset)
+    guard
+      recognized.map(\.text).joined(separator: " ")
+        == result.text.trimmingCharacters(in: .whitespacesAndNewlines),
+      let words = tail.joining(recognized), let first = words.first, let last = words.last
+    else { return nil }
+    return TranscriptionSegment(
+      start: first.startTime, end: last.endTime, text: words.map(\.text).joined(separator: " "),
+      words: words.map {
+        WordTiming(word: $0.text, start: $0.startTime, end: $0.endTime, probability: $0.confidence)
+      }
     )
   }
 

@@ -51,9 +51,9 @@ struct StreamingAgreementConfig: Sendable {
 struct StreamingAgreementEngine: Sendable {
   private var config: StreamingAgreementConfig
 
-  private var confirmedWords: [StreamingWord] = []
+  private(set) var confirmedWords: [StreamingWord] = []
   private var previousWords: [StreamingWord] = []
-  private var consecutiveAgreementCount = 0
+  private var recentPrefixLengths: [Int] = []
   private var isFirstPass = true
 
   private(set) var confirmedEndTime: Double = 0
@@ -67,7 +67,7 @@ struct StreamingAgreementEngine: Sendable {
   mutating func reset() {
     confirmedWords = []
     previousWords = []
-    consecutiveAgreementCount = 0
+    recentPrefixLengths = []
     isFirstPass = true
     confirmedEndTime = 0
     hypothesisStartTime = 0
@@ -85,26 +85,31 @@ struct StreamingAgreementEngine: Sendable {
     }
 
     if confidence < config.minPassConfidence {
-      consecutiveAgreementCount = 0
+      recentPrefixLengths.removeAll()
       previousWords = words
       return makeResult(hypothesisWords: words, newlyConfirmedWords: [])
     }
 
-    let prefix = commonPrefix(current: words, previous: previousWords)
+    let prefixLength = commonPrefixLength(current: words, previous: previousWords)
     previousWords = words
 
-    if prefix.count >= config.minWordsToConfirm {
-      consecutiveAgreementCount += 1
-    } else {
-      consecutiveAgreementCount = 0
+    guard prefixLength >= config.minWordsToConfirm else {
+      recentPrefixLengths.removeAll()
       return makeResult(hypothesisWords: words, newlyConfirmedWords: [])
     }
 
-    guard consecutiveAgreementCount >= config.confirmationsNeeded else {
+    recentPrefixLengths.append(prefixLength)
+    if recentPrefixLengths.count > config.confirmationsNeeded {
+      recentPrefixLengths.removeFirst()
+    }
+    guard recentPrefixLengths.count == config.confirmationsNeeded,
+      let stablePrefixLength = recentPrefixLengths.min()
+    else {
       return makeResult(hypothesisWords: words, newlyConfirmedWords: [])
     }
 
-    let confirmCount = confirmationBoundary(in: Array(words.prefix(prefix.count)))
+    let confirmCount = confirmationBoundary(
+      in: words.prefix(prefixLength), maximumConfirmedCount: stablePrefixLength)
     guard confirmCount > 0 else {
       return makeResult(hypothesisWords: words, newlyConfirmedWords: [])
     }
@@ -122,15 +127,14 @@ struct StreamingAgreementEngine: Sendable {
     confirmedEndTime = newlyConfirmed.last?.endTime ?? confirmedEndTime
     hypothesisStartTime = hypothesis.first?.startTime ?? confirmedEndTime
 
-    consecutiveAgreementCount = hypothesis.isEmpty ? 0 : 1
+    recentPrefixLengths.removeAll()
     previousWords = hypothesis
     isFirstPass = hypothesis.isEmpty
 
     return makeResult(hypothesisWords: hypothesis, newlyConfirmedWords: newlyConfirmed)
   }
 
-  private func commonPrefix(current: [StreamingWord], previous: [StreamingWord]) -> [StreamingWord]
-  {
+  private func commonPrefixLength(current: [StreamingWord], previous: [StreamingWord]) -> Int {
     let count = min(current.count, previous.count)
     var prefixLength = 0
 
@@ -142,10 +146,12 @@ struct StreamingAgreementEngine: Sendable {
       }
     }
 
-    return Array(current.prefix(prefixLength))
+    return prefixLength
   }
 
-  private func confirmationBoundary(in words: [StreamingWord]) -> Int {
+  private func confirmationBoundary(in words: ArraySlice<StreamingWord>, maximumConfirmedCount: Int)
+    -> Int
+  {
     guard words.count >= config.minWordsToConfirm else { return 0 }
 
     let sentenceEnders: Set<Character> = [".", "!", "?", ";"]
@@ -156,10 +162,11 @@ struct StreamingAgreementEngine: Sendable {
       }
     }
 
-    let requiredBoundaries = config.trailingSentencesToKeep + 1
-    guard boundaryIndices.count >= requiredBoundaries else { return 0 }
-
-    let cutIndex = boundaryIndices[boundaryIndices.count - requiredBoundaries]
+    guard
+      let cutIndex = boundaryIndices.dropLast(config.trailingSentencesToKeep).last(where: {
+        $0 < maximumConfirmedCount
+      })
+    else { return 0 }
     let confirmCount = cutIndex + 1
     guard confirmCount >= config.minWordsToConfirm else { return 0 }
 
