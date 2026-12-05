@@ -39,6 +39,8 @@ struct S1MiniCleanupSmokeTests {
       case .cleaned(let text):
         print("            OUT: \(text.debugDescription)")
         #expect(text == sample.expected)
+      case .removedFiller:
+        #expect(sample.expected.isEmpty)
       case .unavailable:
         Issue.record("Cleanup was unavailable")
       }

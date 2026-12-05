@@ -19,7 +19,7 @@ struct RecordingTranscription: Codable, Equatable, Hashable, Sendable {
   /// Original ASR text when `text` contains a post-processed transcript.
   let rawText: String?
   let segments: [TranscriptionSegment]
-  let language: String
+  let language: String?
   let model: String
   let transcriptionDuration: TimeInterval
 
@@ -27,7 +27,7 @@ struct RecordingTranscription: Codable, Equatable, Hashable, Sendable {
     text: String,
     rawText: String? = nil,
     segments: [TranscriptionSegment],
-    language: String,
+    language: String?,
     model: String,
     transcriptionDuration: TimeInterval
   ) {
@@ -42,7 +42,7 @@ struct RecordingTranscription: Codable, Equatable, Hashable, Sendable {
 
 struct RecordingConfiguration: Codable, Equatable, Hashable, Sendable {
   let voiceModel: String
-  let language: String
+  let language: String?
 }
 
 struct Recording: Codable, Identifiable, Equatable, Hashable, Sendable {
@@ -168,7 +168,7 @@ struct Recording: Codable, Identifiable, Equatable, Hashable, Sendable {
       transcription: nil,
       configuration: RecordingConfiguration(
         voiceModel: "Parakeet",
-        language: "en"
+        language: nil
       ),
       status: .failed
     )

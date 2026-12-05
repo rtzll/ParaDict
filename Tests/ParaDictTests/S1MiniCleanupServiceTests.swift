@@ -28,9 +28,24 @@ struct TranscriptChunkerTests {
 
 @MainActor
 struct S1MiniCleanupServiceTests {
-  @Test func fastPasteAcceptsCompletedCleanupIncludingEmptyText() async {
-    let result = await S1MiniCleanupService.cleanup(within: .seconds(2)) { .cleaned("") }
-    #expect(result == .cleaned(""))
+  @Test func fastPasteAcceptsDeliberateFillerRemoval() async {
+    let result = await S1MiniCleanupService.cleanup(within: .seconds(2)) { .removedFiller }
+    #expect(result == .removedFiller)
+  }
+
+  @Test func missingChunkOutputPreservesOriginalWords() async {
+    let result = await S1MiniCleanupService.cleanChunks(["first", "keep this", "um", "last"]) {
+      chunk in
+      switch chunk {
+      case "first": .cleaned("First.")
+      case "keep this": .cleaned("")
+      case "um": .removedFiller
+      default: .unavailable
+      }
+    }
+    #expect(result == .cleaned("First. keep this last"))
+    #expect(S1MiniCleanupService.interpret("", original: "Um, uh.") == .removedFiller)
+    #expect(S1MiniCleanupService.interpret("", original: "I said um yesterday") == .unavailable)
   }
 
   @Test func fastPasteDeadlineDoesNotWaitForCleanupThatIgnoresCancellation() async {

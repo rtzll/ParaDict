@@ -65,7 +65,8 @@ final class ParakeetProvider {
         try Task.checkCancellation()
         latency?.mark(.tailAccepted)
         return TranscriptionResult(
-          text: segment.text, segments: [segment], language: "en",
+          text: segment.text, segments: [segment],
+          language: TranscriptLanguage.detect(in: segment.text),
           duration: Date().timeIntervalSince(startTime), model: "parakeet-ultra"
         )
       }
@@ -93,7 +94,7 @@ final class ParakeetProvider {
     return TranscriptionResult(
       text: result.text.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines),
       segments: segments,
-      language: "en",
+      language: TranscriptLanguage.detect(in: result.text),
       duration: processingTime,
       model: "parakeet-ultra"
     )

@@ -209,7 +209,7 @@ struct RecordingTranscriptionWorkflowTests {
       model: "test"
     )
     let cleanup = TestCleanupProvider()
-    cleanup.result = .cleaned("")
+    cleanup.result = .removedFiller
     let recordings = TestRecordingPersistence()
     let pasteboard = TestPasteboardWriter()
     let workflow = RecordingTranscriptionWorkflow(
@@ -260,6 +260,28 @@ struct RecordingTranscriptionWorkflowTests {
 
     #expect(outcome == .recognized(delivery: .dispatched, saving: .saved))
     #expect(pasteboard.copiedTexts == ["hello world"])
+  }
+
+  @Test(arguments: ["de" as String?, nil])
+  func unsupportedLanguageSkipsCleanupAndPreservesHistoryLanguage(language: String?) async throws {
+    let provider = TestTranscriptionProvider()
+    provider.result = TranscriptionResult(
+      text: "Das Treffen findet um halb fünf statt.", segments: [], language: language,
+      duration: 0.4, model: "test")
+    let cleanup = TestCleanupProvider()
+    cleanup.result = .cleaned("Different text")
+    let recordings = TestRecordingPersistence()
+    let pasteboard = TestPasteboardWriter()
+    let workflow = RecordingTranscriptionWorkflow(
+      provider: provider, recordingHistory: recordings, pasteboardWriter: pasteboard,
+      cleanupProvider: cleanup)
+
+    _ = await workflow.process(
+      try makeCapture(recordingId: "multilingual", fileName: "multilingual.wav", fileSize: 8))
+
+    #expect(cleanup.receivedTexts.isEmpty)
+    #expect(pasteboard.copiedTexts == [provider.result.text])
+    #expect(recordings.completedRecordings.first?.transcription?.language == language)
   }
 
   private func makeCapture(recordingId: String, fileName: String, fileSize: Int) throws

@@ -127,6 +127,7 @@ private let cleanupLog = Logger(subsystem: Logger.subsystem, category: "S1MiniCl
 @MainActor
 @Observable
 final class S1MiniCleanupService: TranscriptCleanupProviding, Sendable {
+  let supportedLanguages: Set<String> = ["en"]
   typealias ModelLoader = @MainActor @Sendable () async throws -> ModelContainer
 
   enum ModelState: Equatable {
@@ -283,7 +284,7 @@ final class S1MiniCleanupService: TranscriptCleanupProviding, Sendable {
 
   private func cleanup(_ text: String, container: ModelContainer) async -> TranscriptCleanupResult {
     guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-      return .cleaned("")
+      return .unavailable
     }
 
     let inputTokens = await container.encode(text).count
@@ -298,21 +299,42 @@ final class S1MiniCleanupService: TranscriptCleanupProviding, Sendable {
     }
     guard !Task.isCancelled else { return .unavailable }
 
+    let result = await Self.cleanChunks(chunks) { chunk in
+      let inputTokens = await container.encode(chunk).count
+      return await self.respond(chunk, inputTokens: inputTokens, container: container)
+    }
+    guard isEnabled else { return .unavailable }
+    return result
+  }
+
+  static func cleanChunks(
+    _ chunks: [String], respond: (String) async -> TranscriptCleanupResult
+  ) async -> TranscriptCleanupResult {
+    guard !chunks.isEmpty else { return .unavailable }
     var cleanedChunks: [String] = []
     for chunk in chunks {
-      guard !Task.isCancelled, isEnabled else { return .unavailable }
-      let inputTokens = await container.encode(chunk).count
-      switch await respond(chunk, inputTokens: inputTokens, container: container) {
-      case .cleaned(let cleaned):
-        if !cleaned.isEmpty {
-          cleanedChunks.append(cleaned)
-        }
-      case .unavailable:
-        return .unavailable
+      guard !Task.isCancelled else { return .unavailable }
+      switch await respond(chunk) {
+      case .cleaned(let cleaned) where cleaned.contains(where: { $0.isLetter || $0.isNumber }):
+        cleanedChunks.append(cleaned)
+      case .removedFiller:
+        break
+      case .unavailable, .cleaned:
+        cleanedChunks.append(chunk)
       }
     }
-    guard !Task.isCancelled, isEnabled else { return .unavailable }
-    return .cleaned(cleanedChunks.joined(separator: " "))
+    guard !Task.isCancelled else { return .unavailable }
+    return cleanedChunks.isEmpty ? .removedFiller : .cleaned(cleanedChunks.joined(separator: " "))
+  }
+
+  static func interpret(_ cleaned: String, original: String) -> TranscriptCleanupResult {
+    if cleaned.contains(where: { $0.isLetter || $0.isNumber }) { return .cleaned(cleaned) }
+    let fillers: Set<Substring> = ["um", "uh", "erm", "er", "uhm"]
+    let words = original.lowercased().split { !$0.isLetter && !$0.isNumber }
+    guard cleaned.isEmpty, !words.isEmpty, words.allSatisfy(fillers.contains) else {
+      return .unavailable
+    }
+    return .removedFiller
   }
 
   static func outputTokenBudget(forInputTokens inputTokens: Int) -> Int {
@@ -330,7 +352,7 @@ final class S1MiniCleanupService: TranscriptCleanupProviding, Sendable {
       let cleaned = try await Self.generate(text, container: container, maximumTokens: outputTokens)
         .trimmingCharacters(in: .whitespacesAndNewlines)
       guard !Task.isCancelled, isEnabled else { return .unavailable }
-      return .cleaned(cleaned)
+      return Self.interpret(cleaned, original: text)
     } catch {
       if !Task.isCancelled {
         cleanupLog.error("S1-mini cleanup failed: \(error.localizedDescription)")

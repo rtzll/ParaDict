@@ -127,6 +127,7 @@ final class TestPasteboardWriter: PasteboardWriting, @unchecked Sendable {
 
 @MainActor
 final class TestCleanupProvider: TranscriptCleanupProviding, @unchecked Sendable {
+  var supportedLanguages: Set<String> = ["en"]
   var result: TranscriptCleanupResult = .unavailable
   private(set) var receivedTexts: [String] = []
 

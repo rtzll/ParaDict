@@ -77,11 +77,20 @@ final class RecordingTranscriptionWorkflow: Sendable {
   /// Runs the transcript through the cleanup model when one is available;
   /// keeps the raw text if cleanup is disabled, not ready, or fails.
   private func applyingCleanup(to result: TranscriptionResult) async -> TranscriptionResult {
-    guard let cleanupProvider else { return result }
+    guard let cleanupProvider, let language = result.language,
+      cleanupProvider.supportedLanguages.contains(language)
+    else { return result }
 
-    guard case .cleaned(let cleanedText) = await cleanupProvider.cleanup(result.text) else {
+    let cleanedText: String
+    switch await cleanupProvider.cleanup(result.text) {
+    case .removedFiller:
+      cleanedText = ""
+    case .cleaned(let text) where text.contains(where: { $0.isLetter || $0.isNumber }):
+      cleanedText = text
+    case .unavailable, .cleaned:
       return result
     }
+    guard cleanedText != result.text else { return result }
 
     return TranscriptionResult(
       text: cleanedText,
