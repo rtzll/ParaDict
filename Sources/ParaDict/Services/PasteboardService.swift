@@ -93,10 +93,11 @@ final class PasteboardService: Sendable {
     pasteboard.setString(text)
   }
 
-  func copyAndPaste(_ text: String) {
+  func copyAndPaste(_ text: String, latency: DictationLatency? = nil) {
     logger.info("copyAndPaste called with \(text.count) characters")
 
     let savedContents = pasteboard.snapshotContents()
+    latency?.mark(.clipboardSnapshotted)
     let changeCountBefore = pasteboard.changeCount
 
     guard copy(text) else {
@@ -113,6 +114,7 @@ final class PasteboardService: Sendable {
       scheduler.schedule(after: 0.05) { [weak self] in
         guard let self else { return }
         self.performPaste()
+        latency?.mark(.pasteDispatched)
 
         // 300ms: wait for the target app to read the pasted content before restoring
         self.scheduler.schedule(after: 0.3) { [weak self] in

@@ -43,6 +43,8 @@ final class RecordingCaptureShutdownWorkflow: Sendable {
   }
 
   func stopCaptureForTranscription() async -> CompletedRecordingCapture? {
+    let latency = DictationLatency()
+    latency.mark(.stopAccepted)
     let duration = recorder.currentDuration
     let sampleRate = recorder.actualSampleRate
     let inputDeviceName = recorder.actualInputDeviceName
@@ -53,7 +55,9 @@ final class RecordingCaptureShutdownWorkflow: Sendable {
     }
 
     let audioURL = await recorder.stopRecording()
+    latency.mark(.captureStopped)
     await mediaPlayback.restoreAfterRecording()
+    latency.mark(.mediaRestored)
 
     guard let audioURL else {
       await cancelStreamingSession()
@@ -76,7 +80,8 @@ final class RecordingCaptureShutdownWorkflow: Sendable {
       recordingId: recordingId,
       duration: duration,
       sampleRate: sampleRate,
-      inputDeviceName: inputDeviceName
+      inputDeviceName: inputDeviceName,
+      latency: latency
     )
   }
 

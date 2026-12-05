@@ -1,5 +1,6 @@
 @preconcurrency import FluidAudio
 import Foundation
+import os
 
 enum OverlayStatusKind: Sendable {
   case success
@@ -64,7 +65,25 @@ protocol RecordingHistoryWriting: AnyObject {
 /// Writes transcribed text to the system pasteboard and triggers a paste
 /// into the frontmost app. Default conformer: `PasteboardService`.
 protocol PasteboardWriting: AnyObject {
-  func copyAndPaste(_ text: String)
+  func copyAndPaste(_ text: String, latency: DictationLatency?)
+}
+
+struct DictationLatency: Sendable {
+  enum Stage: String {
+    case stopAccepted, captureStopped, mediaRestored, transcriptionFinished, cleanupFinished
+    case clipboardSnapshotted, pasteDispatched, readyForShortcut
+  }
+
+  private static let logger = Logger(subsystem: Logger.subsystem, category: "DictationLatency")
+  private let id = UUID()
+  private let start = ContinuousClock.now
+
+  func mark(_ stage: Stage) {
+    let elapsed = start.duration(to: .now).components
+    let milliseconds = elapsed.seconds * 1_000 + elapsed.attoseconds / 1_000_000_000_000_000
+    Self.logger.debug(
+      "\(id.uuidString, privacy: .public) \(stage.rawValue, privacy: .public) \(milliseconds)ms")
+  }
 }
 
 struct CompletedRecordingCapture: Sendable {
@@ -73,6 +92,7 @@ struct CompletedRecordingCapture: Sendable {
   let duration: TimeInterval
   let sampleRate: Double
   let inputDeviceName: String
+  var latency: DictationLatency? = nil
 }
 
 extension ParakeetProvider: TranscriptionProviding {}

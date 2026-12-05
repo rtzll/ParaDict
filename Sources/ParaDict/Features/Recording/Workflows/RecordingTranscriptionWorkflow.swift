@@ -28,6 +28,7 @@ final class RecordingTranscriptionWorkflow: Sendable {
   func process(_ capture: CompletedRecordingCapture) async -> RecordingTranscriptionOutcome {
     do {
       let result = try await provider.transcribe(audioURL: capture.audioURL)
+      capture.latency?.mark(.transcriptionFinished)
 
       guard !result.text.isEmpty else {
         await recordingHistory.discardCapture(at: capture.audioURL)
@@ -35,13 +36,14 @@ final class RecordingTranscriptionWorkflow: Sendable {
       }
 
       let finalResult = await applyingCleanup(to: result)
+      capture.latency?.mark(.cleanupFinished)
 
       guard !finalResult.text.isEmpty else {
         await recordingHistory.discardCapture(at: capture.audioURL)
         return .empty
       }
 
-      pasteboardWriter.copyAndPaste(finalResult.text)
+      pasteboardWriter.copyAndPaste(finalResult.text, latency: capture.latency)
 
       let recording = Recording.completed(
         id: capture.recordingId,

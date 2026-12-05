@@ -177,6 +177,7 @@ final class RecordingController: Sendable {
 
     performIfProcessingCaptureActive {
       handleTranscriptionOutcome(outcome)
+      capture.latency?.mark(.readyForShortcut)
     }
   }
 
