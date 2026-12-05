@@ -108,7 +108,7 @@ final class RecordingCaptureStartWorkflow: Sendable {
     for session: PendingRecordingSession,
     onPreviewUpdate: @escaping @MainActor (StreamingPreviewUpdate) -> Void
   ) async -> Bool {
-    mediaPlayback.prepareForRecording()
+    await mediaPlayback.prepareForRecording()
 
     do {
       try await recorder.startRecording(

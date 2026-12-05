@@ -54,25 +54,30 @@ final class RecordingCaptureShutdownWorkflow: Sendable {
       return nil
     }
 
+    let activeRecordingId = sessionRuntime.currentRecordingId
+    guard sessionRuntime.beginProcessing() else { return nil }
+    clearOverlayStatus()
+
+    let streamingSession = sessionRuntime.takeActiveStreamingSession()
+    async let cancelPreview: Void? = streamingSession?.cancel()
     let audioURL = await recorder.stopRecording()
     latency.mark(.captureStopped)
-    await mediaPlayback.restoreAfterRecording()
-    latency.mark(.mediaRestored)
+    _ = await cancelPreview
 
+    guard sessionRuntime.recordingState == .processing,
+      sessionRuntime.currentRecordingId == activeRecordingId
+    else { return nil }
+
+    mediaPlayback.beginRestoration(latency: latency)
     guard let audioURL else {
-      await cancelStreamingSession()
       clearRecordingPresentation()
       recorder.reset()
       sessionRuntime.clearActiveCapture()
-      sessionRuntime.finishRecordingCancellation()
+      sessionRuntime.finishProcessing()
       return nil
     }
 
-    await cancelStreamingSession()
-    clearOverlayStatus()
-    sessionRuntime.beginProcessing()
-
-    let recordingId = sessionRuntime.currentRecordingId ?? Recording.generateId()
+    let recordingId = activeRecordingId ?? Recording.generateId()
     sessionRuntime.clearActiveCapture()
 
     return CompletedRecordingCapture(

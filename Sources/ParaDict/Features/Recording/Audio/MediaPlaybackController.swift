@@ -117,6 +117,7 @@ final class MediaPlaybackController {
   private var resumePending = false
   private var didMuteSystemAudio = false
   private var muteFallbackTask: Task<Void, Never>?
+  private var restorationTask: Task<Void, Never>?
   private var recordingGeneration = 0
 
   init(
@@ -131,7 +132,8 @@ final class MediaPlaybackController {
     self.sleep = sleep
   }
 
-  func prepareForRecording() {
+  func prepareForRecording() async {
+    await restorationTask?.value
     muteFallbackTask?.cancel()
     muteFallbackTask = nil
     recordingGeneration &+= 1
@@ -153,48 +155,51 @@ final class MediaPlaybackController {
   }
 
   func restoreAfterRecording() async {
+    beginRestoration()
+    await restorationTask?.value
+  }
+
+  func beginRestoration(latency: DictationLatency? = nil) {
     muteFallbackTask?.cancel()
     muteFallbackTask = nil
+    guard restorationTask == nil else { return }
 
     let shouldResume = resumePending
     let shouldRestoreMute = didMuteSystemAudio
+    resumePending = false
+    didMuteSystemAudio = false
 
     guard shouldResume || shouldRestoreMute else {
-      log.info("restoreAfterRecording: no media restoration pending")
+      latency?.mark(.mediaRestored)
       return
     }
 
-    defer { resumePending = false }
-
-    restoreSystemAudioMuteIfOwned()
-
-    guard shouldResume else {
-      log.info("restoreAfterRecording: resumePending=false, skipping")
-      return
+    restorationTask = Task { [client, log, weak self] in
+      await Self.restore(
+        client: client, muteWasChanged: shouldRestoreMute, shouldResume: shouldResume, log: log)
+      latency?.mark(.mediaRestored)
+      self?.restorationTask = nil
     }
-
-    guard client.sendPlay() else {
-      log.info("restoreAfterRecording: play command was not accepted")
-      return
-    }
-
-    log.info("restoreAfterRecording: resumed")
   }
 
-  private func restoreSystemAudioMuteIfOwned() {
-    guard didMuteSystemAudio else { return }
-    defer { didMuteSystemAudio = false }
-
-    guard client.isSystemAudioMuted() != false else {
-      log.info("muteFallback: system audio was already unmuted")
-      return
+  @concurrent
+  private nonisolated static func restore(
+    client: any MediaRemoteClient, muteWasChanged: Bool, shouldResume: Bool, log: Logger
+  ) async {
+    if muteWasChanged, client.isSystemAudioMuted() != false {
+      if client.setSystemAudioMuted(false) {
+        log.info("restoreAfterRecording: restored system audio")
+      } else {
+        log.error("restoreAfterRecording: failed to restore system audio")
+      }
     }
-    guard client.setSystemAudioMuted(false) else {
-      log.error("muteFallback: failed to restore system audio")
-      return
+    if shouldResume {
+      if client.sendPlay() {
+        log.info("restoreAfterRecording: resumed")
+      } else {
+        log.info("restoreAfterRecording: play command was not accepted")
+      }
     }
-
-    log.info("muteFallback: restored system audio")
   }
 
   private func scheduleMuteFallback(generation: Int) {

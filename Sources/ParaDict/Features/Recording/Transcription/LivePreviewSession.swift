@@ -160,7 +160,7 @@ actor LivePreviewSession {
   }
 
   private func runTranscriptionPass() async {
-    guard !isTranscribing else { return }
+    guard !Task.isCancelled, !isTranscribing else { return }
     guard let transcriptionPass else { return }
 
     let absoluteSampleCount = audioBuffer.absoluteSampleCount
@@ -193,6 +193,7 @@ actor LivePreviewSession {
         Self.previewSampleRate,
         window.timeOffset
       )
+      guard !Task.isCancelled else { return }
       audioBuffer.markProcessed(upTo: absoluteSampleCount)
 
       guard !result.words.isEmpty else {
@@ -210,9 +211,11 @@ actor LivePreviewSession {
       if !agreementResult.newlyConfirmedText.isEmpty {
         await onPreviewUpdate?(.committed(agreementResult.newlyConfirmedText))
       }
+      guard !Task.isCancelled else { return }
       if !agreementResult.fullText.isEmpty {
         await onPreviewUpdate?(.partial(agreementResult.fullText))
       }
+      guard !Task.isCancelled else { return }
 
       let trimSample = max(
         0,

@@ -40,6 +40,7 @@ struct RecordingCaptureShutdownWorkflowTests {
     let sessionRuntime = RecordingSessionRuntime()
     sessionRuntime.beginActiveCapture(recordingId: "recording-success")
     sessionRuntime.forceStateForTesting(.recording)
+    recorder.onStop = { #expect(sessionRuntime.recordingState == .processing) }
     var clearedPresentationCount = 0
     var clearedOverlayCount = 0
     let workflow = RecordingCaptureShutdownWorkflow(
@@ -86,7 +87,7 @@ struct RecordingCaptureShutdownWorkflowTests {
     #expect(recorder.stopRecordingCalls == 1)
     #expect(recorder.resetCalls == 1)
     #expect(clearedPresentationCount == 1)
-    #expect(clearedOverlayCount == 0)
+    #expect(clearedOverlayCount == 1)
     #expect(sessionRuntime.recordingState == .idle)
     #expect(sessionRuntime.currentRecordingId == nil)
   }
@@ -99,7 +100,7 @@ struct RecordingCaptureShutdownWorkflowTests {
     let mediaClient = FakeMediaRemote()
     mediaClient.audioActive = true
     let mediaPlayback = MediaPlaybackController(client: mediaClient)
-    mediaPlayback.prepareForRecording()
+    await mediaPlayback.prepareForRecording()
     mediaClient.audioActive = false
     mediaClient.eventLog = events
     let sessionRuntime = RecordingSessionRuntime()
@@ -142,11 +143,13 @@ private final class WorkflowStoppingRecorder: RecordingCaptureStopping, @uncheck
   var actualInputDeviceName: String = "Test Mic"
   var stopRecordingResult: URL?
   var eventLog: TestEventLog?
+  var onStop: (() -> Void)?
   private(set) var stopRecordingCalls = 0
   private(set) var cancelRecordingCalls = 0
   private(set) var resetCalls = 0
 
   func stopRecording() async -> URL? {
+    onStop?()
     eventLog?.append("capture-stop")
     stopRecordingCalls += 1
     return stopRecordingResult

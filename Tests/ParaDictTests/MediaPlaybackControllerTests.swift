@@ -59,7 +59,7 @@ final class MediaPlaybackControllerTests: XCTestCase {
       timing: timing,
       sleep: { duration in await sleeps.record(duration) }
     )
-    controller.prepareForRecording()
+    await controller.prepareForRecording()
     fake.audioActive = false
 
     await controller.restoreAfterRecording()
@@ -74,7 +74,7 @@ final class MediaPlaybackControllerTests: XCTestCase {
     fake.audioActive = true
     let controller = MediaPlaybackController(client: fake, timing: .immediate)
 
-    controller.prepareForRecording()
+    await controller.prepareForRecording()
     fake.audioActive = false
     await settleAudioActions()
 
@@ -87,7 +87,7 @@ final class MediaPlaybackControllerTests: XCTestCase {
     fake.pauseShouldSucceed = false
     let controller = MediaPlaybackController(client: fake, timing: .immediate)
 
-    controller.prepareForRecording()
+    await controller.prepareForRecording()
     await settleAudioActions()
 
     XCTAssertEqual(fake.muteRequests, [true])
@@ -99,7 +99,7 @@ final class MediaPlaybackControllerTests: XCTestCase {
     fake.audioActive = true
     fake.pauseShouldSucceed = false
     let controller = MediaPlaybackController(client: fake, timing: .immediate)
-    controller.prepareForRecording()
+    await controller.prepareForRecording()
     await settleAudioActions()
 
     await controller.restoreAfterRecording()
@@ -114,7 +114,7 @@ final class MediaPlaybackControllerTests: XCTestCase {
     fake.systemAudioMuted = true
     fake.pauseShouldSucceed = false
     let controller = MediaPlaybackController(client: fake, timing: .immediate)
-    controller.prepareForRecording()
+    await controller.prepareForRecording()
     await settleAudioActions()
 
     await controller.restoreAfterRecording()
@@ -128,7 +128,7 @@ final class MediaPlaybackControllerTests: XCTestCase {
     fake.audioActive = true
     let controller = MediaPlaybackController(client: fake)
 
-    controller.prepareForRecording()
+    await controller.prepareForRecording()
 
     XCTAssertEqual(fake.pauseCount, 1)
     fake.audioActive = false
@@ -142,7 +142,7 @@ final class MediaPlaybackControllerTests: XCTestCase {
     fake.pauseShouldSucceed = false
     let controller = MediaPlaybackController(client: fake)
 
-    controller.prepareForRecording()
+    await controller.prepareForRecording()
     await controller.restoreAfterRecording()
 
     XCTAssertEqual(fake.pauseCount, 1)
@@ -154,7 +154,7 @@ final class MediaPlaybackControllerTests: XCTestCase {
     fake.audioActive = false
     let controller = MediaPlaybackController(client: fake)
 
-    controller.prepareForRecording()
+    await controller.prepareForRecording()
 
     XCTAssertEqual(fake.pauseCount, 0)
     await controller.restoreAfterRecording()
@@ -167,7 +167,7 @@ final class MediaPlaybackControllerTests: XCTestCase {
     fake.audioActive = false
     let controller = MediaPlaybackController(client: fake)
 
-    controller.prepareForRecording()
+    await controller.prepareForRecording()
     await controller.restoreAfterRecording()
 
     XCTAssertEqual(fake.pauseCount, 0)
@@ -188,7 +188,7 @@ final class MediaPlaybackControllerTests: XCTestCase {
     fake.audioActive = true
     let controller = MediaPlaybackController(client: fake)
 
-    controller.prepareForRecording()
+    await controller.prepareForRecording()
     fake.audioActive = false
     await controller.restoreAfterRecording()
     await controller.restoreAfterRecording()
@@ -201,7 +201,7 @@ final class MediaPlaybackControllerTests: XCTestCase {
     fake.audioActive = true
     let controller = MediaPlaybackController(client: fake)
 
-    controller.prepareForRecording()
+    await controller.prepareForRecording()
     fake.audioActive = true
     await controller.restoreAfterRecording()
 
