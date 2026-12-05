@@ -39,6 +39,14 @@ final class ParakeetProvider {
   }
 
   func transcribe(audioURL: URL) async throws -> TranscriptionResult {
+    try await transcribe(audioURL: audioURL, samples: nil)
+  }
+
+  func transcribe(_ capture: CompletedRecordingCapture) async throws -> TranscriptionResult {
+    try await transcribe(audioURL: capture.audioURL, samples: capture.audioSamples)
+  }
+
+  private func transcribe(audioURL: URL, samples: [Float]?) async throws -> TranscriptionResult {
     try await initialize()
 
     guard let loadedModel else {
@@ -48,7 +56,18 @@ final class ParakeetProvider {
     let startTime = Date()
 
     var decoderState = try TdtDecoderState(decoderLayers: loadedModel.models.version.decoderLayers)
-    let result = try await loadedModel.manager.transcribe(audioURL, decoderState: &decoderState)
+    let result: ASRResult
+    if let samples {
+      do {
+        result = try await loadedModel.manager.transcribe(samples, decoderState: &decoderState)
+      } catch {
+        try Task.checkCancellation()
+        decoderState = try TdtDecoderState(decoderLayers: loadedModel.models.version.decoderLayers)
+        result = try await loadedModel.manager.transcribe(audioURL, decoderState: &decoderState)
+      }
+    } else {
+      result = try await loadedModel.manager.transcribe(audioURL, decoderState: &decoderState)
+    }
     let processingTime = Date().timeIntervalSince(startTime)
 
     let segments = convertToSegments(result)

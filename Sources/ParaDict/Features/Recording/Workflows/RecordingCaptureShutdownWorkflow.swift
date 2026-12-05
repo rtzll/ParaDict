@@ -59,17 +59,21 @@ final class RecordingCaptureShutdownWorkflow: Sendable {
     clearOverlayStatus()
 
     let streamingSession = sessionRuntime.takeActiveStreamingSession()
-    async let cancelPreview: Void? = streamingSession?.cancel()
+    async let stopPreview: Void? = streamingSession?.stopPreview()
     let stoppedCapture = await recorder.stopRecording()
     latency.mark(.captureStopped)
-    _ = await cancelPreview
+    _ = await stopPreview
 
     guard sessionRuntime.recordingState == .processing,
       sessionRuntime.currentRecordingId == activeRecordingId
-    else { return nil }
+    else {
+      await streamingSession?.cancel()
+      return nil
+    }
 
     mediaPlayback.beginRestoration(latency: latency)
     guard let stoppedCapture else {
+      await streamingSession?.cancel()
       clearRecordingPresentation()
       recorder.reset()
       sessionRuntime.clearActiveCapture()
@@ -77,6 +81,8 @@ final class RecordingCaptureShutdownWorkflow: Sendable {
       return nil
     }
 
+    let audioSamples = await streamingSession?.finishInput(
+      expectedFrameCount: stoppedCapture.frameCount)
     let recordingId = activeRecordingId ?? Recording.generateId()
     sessionRuntime.clearActiveCapture()
 
@@ -86,7 +92,8 @@ final class RecordingCaptureShutdownWorkflow: Sendable {
       duration: stoppedCapture.frameCount.map { Double($0) / sampleRate } ?? duration,
       sampleRate: sampleRate,
       inputDeviceName: inputDeviceName,
-      latency: latency
+      latency: latency,
+      audioSamples: audioSamples
     )
   }
 

@@ -30,7 +30,7 @@ final class RecordingTranscriptionWorkflow: Sendable {
     onPasteDispatched: () -> Void = {}
   ) async -> RecordingTranscriptionOutcome {
     do {
-      let result = try await provider.transcribe(audioURL: capture.audioURL)
+      let result = try await provider.transcribe(capture)
       capture.latency?.mark(.transcriptionFinished)
 
       guard !result.text.isEmpty else {

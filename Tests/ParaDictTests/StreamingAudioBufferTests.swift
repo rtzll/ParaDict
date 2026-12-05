@@ -1,9 +1,36 @@
+import FluidAudio
 import Foundation
 import Testing
 
 @testable import ParaDict
 
 struct StreamingAudioBufferTests {
+  @Test(arguments: [16_000.0, 44_100.0, 48_000.0])
+  func completeMemoryAudioMatchesFileResampling(rate: Double) throws {
+    let input = (0..<Int(rate)).map { frame in
+      Float(sin(2 * Double.pi * 440 * Double(frame) / rate))
+    }
+    var buffer = StreamingAudioBuffer()
+    buffer.reset(inputSampleRate: rate, outputSampleRate: 16_000)
+    for offset in stride(from: 0, to: input.count, by: 743) {
+      buffer.append(chunk: data(Array(input[offset..<min(offset + 743, input.count)])))
+      buffer.trim(beforeAbsoluteSample: max(0, buffer.absoluteSampleCount - 5_000))
+    }
+
+    let completed = buffer.finishInput(expectedFrameCount: input.count)
+    let samples = try #require(completed)
+    let reference = try AudioConverter().resample(input, from: rate)
+    #expect(samples.count == reference.count)
+    let maximumError = zip(samples, reference).map { abs($0 - $1) }.max() ?? 0
+    #expect(maximumError < 0.0001)
+  }
+
+  @Test func incompleteMemoryAudioFallsBackToFile() {
+    var buffer = StreamingAudioBuffer()
+    buffer.append(chunk: data([0.1, 0.2, 0.3]))
+    #expect(buffer.finishInput(expectedFrameCount: 6) == nil)
+  }
+
   @Test func appendsChunksAndBuildsWindowFromSeekTime() throws {
     var buffer = StreamingAudioBuffer()
     buffer.append(chunk: data((0..<20).map(Float.init)))

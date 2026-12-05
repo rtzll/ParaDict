@@ -51,6 +51,13 @@ protocol TranscriptionProviding: AnyObject {
   func initialize() async throws
   func models() async throws -> AsrModels
   func transcribe(audioURL: URL) async throws -> TranscriptionResult
+  func transcribe(_ capture: CompletedRecordingCapture) async throws -> TranscriptionResult
+}
+
+extension TranscriptionProviding {
+  func transcribe(_ capture: CompletedRecordingCapture) async throws -> TranscriptionResult {
+    try await transcribe(audioURL: capture.audioURL)
+  }
 }
 
 /// Durable history for completed and failed recordings.
@@ -94,6 +101,7 @@ struct CompletedRecordingCapture: Sendable {
   let sampleRate: Double
   let inputDeviceName: String
   var latency: DictationLatency? = nil
+  var audioSamples: [Float]? = nil
 }
 
 extension ParakeetProvider: TranscriptionProviding {}

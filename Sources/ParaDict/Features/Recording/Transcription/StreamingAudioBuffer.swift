@@ -1,76 +1,65 @@
+import AVFAudio
 import Foundation
+import os
 
-/// Converts successive microphone chunks onto one absolute output timeline.
-/// Computing each output position from its absolute index prevents chunk
-/// boundaries from resetting the fractional sample-rate conversion phase.
-private struct ContinuousAudioResampler: Sendable {
-  private var inputSampleRate = 16_000.0
-  private var outputSampleRate = 16_000.0
-  private var bufferedSamples: [Float] = []
-  private var bufferStartIndex: Int64 = 0
-  private var totalInputSampleCount: Int64 = 0
-  private var outputSampleCount: Int64 = 0
+/// Keeps the sample-rate converter alive across chunks, using the same filter as file ASR.
+private struct StreamingPCMConverter {
+  private let converter: AVAudioConverter
+  private let output: AVAudioPCMBuffer
 
-  mutating func reset(inputSampleRate: Double, outputSampleRate: Double) {
-    precondition(inputSampleRate > 0)
-    precondition(outputSampleRate > 0)
-    self.inputSampleRate = inputSampleRate
-    self.outputSampleRate = outputSampleRate
-    bufferedSamples = []
-    bufferStartIndex = 0
-    totalInputSampleCount = 0
-    outputSampleCount = 0
+  init?(inputRate: Double, outputRate: Double) {
+    guard
+      let inputFormat = AVAudioFormat(standardFormatWithSampleRate: inputRate, channels: 1),
+      let outputFormat = AVAudioFormat(standardFormatWithSampleRate: outputRate, channels: 1),
+      let converter = AVAudioConverter(from: inputFormat, to: outputFormat),
+      let output = AVAudioPCMBuffer(pcmFormat: outputFormat, frameCapacity: 4096)
+    else { return nil }
+    converter.sampleRateConverterAlgorithm = AVSampleRateConverterAlgorithm_Mastering
+    converter.sampleRateConverterQuality = AVAudioQuality.max.rawValue
+    self.converter = converter
+    self.output = output
   }
 
-  mutating func process(_ input: [Float]) -> [Float] {
-    guard !input.isEmpty else { return [] }
-    guard inputSampleRate != outputSampleRate else {
-      totalInputSampleCount += Int64(input.count)
-      outputSampleCount += Int64(input.count)
-      return input
+  func convert(_ chunk: Data, frameCount: Int) -> [Float]? {
+    guard
+      let input = AVAudioPCMBuffer(
+        pcmFormat: converter.inputFormat, frameCapacity: AVAudioFrameCount(frameCount)),
+      let channels = input.floatChannelData
+    else { return nil }
+    input.frameLength = AVAudioFrameCount(frameCount)
+    chunk.copyBytes(to: UnsafeMutableRawBufferPointer(start: channels[0], count: chunk.count))
+    return convert(input)
+  }
+
+  func finish() -> [Float]? { convert(nil) }
+
+  private func convert(_ input: AVAudioPCMBuffer?) -> [Float]? {
+    let supplied = OSAllocatedUnfairLock(initialState: false)
+    let provideInput: AVAudioConverterInputBlock = { _, status in
+      guard let input else {
+        status.pointee = .endOfStream
+        return nil
+      }
+      let didSupply = supplied.withLock { state in
+        let previous = state
+        state = true
+        return previous
+      }
+      status.pointee = didSupply ? .noDataNow : .haveData
+      return didSupply ? nil : input
     }
 
-    bufferedSamples.append(contentsOf: input)
-    totalInputSampleCount += Int64(input.count)
-
-    let estimatedOutputCount = Int(
-      ceil(Double(input.count) * outputSampleRate / inputSampleRate)
-    )
-    var output: [Float] = []
-    output.reserveCapacity(estimatedOutputCount)
-
+    var samples: [Float] = []
     while true {
-      let sourcePosition =
-        Double(outputSampleCount) * inputSampleRate / outputSampleRate
-      let lowerIndex = Int64(sourcePosition.rounded(.down))
-      let upperIndex = lowerIndex + 1
-      guard upperIndex < totalInputSampleCount else { break }
-
-      let lowerBufferIndex = Int(lowerIndex - bufferStartIndex)
-      let upperBufferIndex = Int(upperIndex - bufferStartIndex)
-      let fraction = Float(sourcePosition - Double(lowerIndex))
-      let lowerSample = bufferedSamples[lowerBufferIndex]
-      let upperSample = bufferedSamples[upperBufferIndex]
-      output.append(lowerSample + fraction * (upperSample - lowerSample))
-      outputSampleCount += 1
+      var error: NSError?
+      output.frameLength = 0
+      let status = converter.convert(to: output, error: &error, withInputFrom: provideInput)
+      guard status != .error, let channels = output.floatChannelData else { return nil }
+      samples.append(
+        contentsOf: UnsafeBufferPointer(start: channels[0], count: Int(output.frameLength)))
+      if status == .inputRanDry || status == .endOfStream { return samples }
+      guard output.frameLength > 0 else { return nil }
     }
-
-    discardConsumedInput()
-    return output
-  }
-
-  private mutating func discardConsumedInput() {
-    let nextSourcePosition =
-      Double(outputSampleCount) * inputSampleRate / outputSampleRate
-    let nextLowerIndex = Int64(nextSourcePosition.rounded(.down))
-    let discardCount = min(
-      max(0, Int(nextLowerIndex - bufferStartIndex)),
-      bufferedSamples.count
-    )
-    guard discardCount > 0 else { return }
-
-    bufferedSamples.removeFirst(discardCount)
-    bufferStartIndex += Int64(discardCount)
   }
 }
 
@@ -104,39 +93,64 @@ struct StreamingTranscriptionWindow: Equatable, Sendable {
   }
 }
 
-struct StreamingAudioBuffer: Sendable {
+struct StreamingAudioBuffer {
   private var samples: [Float] = []
-  private var resampler = ContinuousAudioResampler()
+  private var completeRecording: [Float]? = []
+  private var completeRecordingLimit = 60 * 16_000
+  private var converter: StreamingPCMConverter?
+  private var conversionIsValid = true
+  private var inputFrameCount = 0
   private(set) var trimmedSampleCount = 0
   private(set) var lastProcessedSampleCount = 0
 
   var absoluteSampleCount: Int { trimmedSampleCount + samples.count }
 
-  mutating func reset() {
-    samples = []
-    trimmedSampleCount = 0
-    lastProcessedSampleCount = 0
-    resampler.reset(inputSampleRate: 16_000, outputSampleRate: 16_000)
-  }
-
-  mutating func reset(inputSampleRate: Double, outputSampleRate: Double) {
-    samples = []
-    trimmedSampleCount = 0
-    lastProcessedSampleCount = 0
-    resampler.reset(
-      inputSampleRate: inputSampleRate,
-      outputSampleRate: outputSampleRate
-    )
+  mutating func reset(inputSampleRate: Double = 16_000, outputSampleRate: Double = 16_000) {
+    self = StreamingAudioBuffer()
+    completeRecordingLimit = 60 * Int(outputSampleRate)
+    if inputSampleRate != outputSampleRate {
+      converter = StreamingPCMConverter(inputRate: inputSampleRate, outputRate: outputSampleRate)
+      conversionIsValid = converter != nil
+    }
   }
 
   mutating func append(chunk: Data) {
-    let sampleCount = chunk.count / MemoryLayout<Float>.size
-    guard sampleCount > 0 else { return }
+    guard conversionIsValid, chunk.count.isMultiple(of: MemoryLayout<Float>.stride) else {
+      conversionIsValid = false
+      return
+    }
+    let frames = chunk.count / MemoryLayout<Float>.stride
+    guard frames > 0 else { return }
+    inputFrameCount += frames
+    if let converter {
+      guard let converted = converter.convert(chunk, frameCount: frames) else {
+        conversionIsValid = false
+        return
+      }
+      append(samples: converted)
+    } else {
+      append(samples: chunk.withUnsafeBytes { Array($0.bindMemory(to: Float.self)) })
+    }
+  }
 
-    chunk.withUnsafeBytes { rawBuffer in
-      let floats = rawBuffer.bindMemory(to: Float.self)
-      let resampled = resampler.process(Array(floats))
-      samples.append(contentsOf: resampled)
+  mutating func finishInput(expectedFrameCount: Int) -> [Float]? {
+    guard conversionIsValid, inputFrameCount == expectedFrameCount, inputFrameCount > 0 else {
+      return nil
+    }
+    if let converter {
+      guard let tail = converter.finish() else { return nil }
+      append(samples: tail)
+    }
+    guard let completeRecording, !completeRecording.isEmpty else { return nil }
+    return completeRecording
+  }
+
+  private mutating func append(samples newSamples: [Float]) {
+    samples.append(contentsOf: newSamples)
+    if absoluteSampleCount <= completeRecordingLimit {
+      completeRecording?.append(contentsOf: newSamples)
+    } else {
+      completeRecording = nil
     }
   }
 

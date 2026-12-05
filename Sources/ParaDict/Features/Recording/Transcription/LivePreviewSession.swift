@@ -143,16 +143,38 @@ actor LivePreviewSession {
   }
 
   func cancel() async {
+    stopPreview()
     chunkSource.finish()
     chunkPumpTask?.cancel()
-    transcriptionLoopTask?.cancel()
     chunkPumpTask = nil
-    transcriptionLoopTask = nil
     audioBuffer.reset()
     isTranscribing = false
-    onPreviewUpdate = nil
     agreementEngine.reset()
     transcriptionPass = nil
+  }
+
+  func stopPreview() {
+    transcriptionLoopTask?.cancel()
+    transcriptionLoopTask = nil
+    onPreviewUpdate = nil
+  }
+
+  func finishInput(expectedFrameCount: Int?) async -> [Float]? {
+    stopPreview()
+    chunkSource.finish()
+    defer {
+      chunkPumpTask = nil
+      audioBuffer.reset()
+      agreementEngine.reset()
+      transcriptionPass = nil
+    }
+    guard let expectedFrameCount, let chunkPumpTask else {
+      chunkPumpTask?.cancel()
+      return nil
+    }
+    // The writer's frame count verifies that the bounded preview stream never dropped a chunk.
+    await chunkPumpTask.value
+    return audioBuffer.finishInput(expectedFrameCount: expectedFrameCount)
   }
 
   private func append(chunk: Data) {
