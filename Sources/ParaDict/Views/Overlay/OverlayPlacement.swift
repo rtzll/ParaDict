@@ -1,6 +1,40 @@
 import AppKit
 
 enum OverlayPlacement {
+  struct CursorMotion {
+    private static let collapseSpeed: CGFloat = 650
+    private static let movementThreshold: CGFloat = 2
+    private static let settleDelay: TimeInterval = 0.32
+
+    private var previousLocation: NSPoint?
+    private var lastMovementTime: TimeInterval?
+
+    mutating func reset(at location: NSPoint? = nil) {
+      previousLocation = location
+      lastMovementTime = nil
+    }
+
+    mutating func sample(at location: NSPoint, timestamp: TimeInterval, elapsed: TimeInterval)
+      -> Bool
+    {
+      defer { previousLocation = location }
+      if let previousLocation {
+        let travel = hypot(location.x - previousLocation.x, location.y - previousLocation.y)
+        if travel >= Self.movementThreshold,
+          lastMovementTime != nil || travel >= Self.collapseSpeed * CGFloat(elapsed)
+        {
+          lastMovementTime = timestamp
+        }
+      }
+
+      if let lastMovementTime, timestamp - lastMovementTime < Self.settleDelay {
+        return true
+      }
+      lastMovementTime = nil
+      return false
+    }
+  }
+
   struct SpringStep {
     let origin: NSPoint
     let velocity: CGVector

@@ -8,15 +8,21 @@ struct RecordingOverlayView: View {
   let partialTranscript: String
   let overlayStatus: OverlayStatus?
   let overlayHint: OverlayHint?
+  let isCompact: Bool
 
+  static let compactSize = CGSize(width: 210, height: 64)
   static let expandedSize = CGSize(width: 340, height: 124)
   private let cornerRadius: CGFloat = 20
 
   var body: some View {
+    let size = isCompact ? Self.compactSize : Self.expandedSize
     content
       .padding(.horizontal, 14)
       .padding(.vertical, 12)
-      .frame(width: Self.expandedSize.width, height: Self.expandedSize.height)
+      .frame(
+        width: size.width, height: size.height,
+        alignment: usesCursorCompanionLayout ? .bottomLeading : .center
+      )
       .background(overlayBackground)
       .overlay(
         overlayShape
@@ -92,7 +98,10 @@ struct RecordingOverlayView: View {
 
   private var cursorCompanionLayout: some View {
     VStack(alignment: .leading, spacing: 10) {
-      transcriptSection
+      if !isCompact {
+        transcriptSection
+          .transition(.opacity)
+      }
       activeHeader
     }
   }

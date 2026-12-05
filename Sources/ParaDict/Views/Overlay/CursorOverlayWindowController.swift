@@ -9,12 +9,12 @@ private enum OverlayCanvas {
     width: overlaySize.width + margin * 2,
     height: overlaySize.height + margin * 2
   )
-  static let overlayFrame = CGRect(
-    x: margin,
-    y: margin,
-    width: overlaySize.width,
-    height: overlaySize.height
-  )
+  static func overlayFrame(isCompact: Bool) -> CGRect {
+    let size = isCompact ? RecordingOverlayView.compactSize : overlaySize
+    return CGRect(
+      x: margin, y: margin + overlaySize.height - size.height,
+      width: size.width, height: size.height)
+  }
 }
 
 @MainActor
@@ -26,6 +26,7 @@ final class RecordingOverlayModel {
   var partialTranscript: String = ""
   var overlayStatus: OverlayStatus? = nil
   var overlayHint: OverlayHint? = nil
+  var isCompact = false
   var tetherAnchor = CGPoint.zero
   var tetherEndpoint = CGPoint.zero
   var tetherStrength: CGFloat = 0
@@ -105,7 +106,8 @@ private struct OverlayHost: View {
         meterLevel: model.meterLevel,
         partialTranscript: model.partialTranscript,
         overlayStatus: model.overlayStatus,
-        overlayHint: model.overlayHint
+        overlayHint: model.overlayHint,
+        isCompact: model.isCompact && !accessibilityReduceMotion
       )
       .frame(
         width: OverlayCanvas.overlaySize.width,
@@ -139,6 +141,7 @@ final class CursorOverlayWindowController: Sendable {
   private var lastAnimationTimestamp: TimeInterval?
   private var currentVelocity = CGVector.zero
   private var currentOrigin: NSPoint?
+  private var cursorMotion = OverlayPlacement.CursorMotion()
   private let canvasSize = NSSize(
     width: OverlayCanvas.canvasSize.width,
     height: OverlayCanvas.canvasSize.height
@@ -213,6 +216,9 @@ final class CursorOverlayWindowController: Sendable {
     model.partialTranscript = snapshot.partialTranscript
     model.overlayStatus = snapshot.status
     model.overlayHint = snapshot.hint
+    if model.isCompact, !supportsCursorEffects {
+      resetCursorMotion(at: NSEvent.mouseLocation)
+    }
   }
 
   // MARK: - Cursor following
@@ -246,10 +252,9 @@ final class CursorOverlayWindowController: Sendable {
       NSEvent.removeMonitor(monitor)
       localMouseMonitor = nil
     }
-    animationTimer?.invalidate()
-    animationTimer = nil
-    lastAnimationTimestamp = nil
+    stopAnimating()
     currentVelocity = .zero
+    resetCursorMotion()
     setTetherHidden()
   }
 
@@ -276,48 +281,84 @@ final class CursorOverlayWindowController: Sendable {
   }
 
   private func tickAnimation() {
-    guard let panel else {
-      animationTimer?.invalidate()
-      animationTimer = nil
+    guard let panel, panel.isVisible else {
+      stopAnimating()
+      return
+    }
+    guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {
+      stopFollowingCursor()
       return
     }
 
     let timestamp = ProcessInfo.processInfo.systemUptime
-    let elapsed = min(
-      max(timestamp - (lastAnimationTimestamp ?? timestamp), 1.0 / 240.0),
-      1.0 / 30.0
-    )
+    let elapsed = timestamp - (lastAnimationTimestamp ?? timestamp)
     lastAnimationTimestamp = timestamp
 
-    let target = targetOriginForCursor()
+    let cursor = NSEvent.mouseLocation
+    updateCompactness(cursor: cursor, timestamp: timestamp, elapsed: elapsed)
+    let target = targetOrigin(for: cursor)
     let step = OverlayPlacement.criticallyDampedSpringStep(
       current: currentOrigin ?? target,
       target: target,
       velocity: currentVelocity,
       response: springResponse,
-      elapsed: elapsed
+      elapsed: min(max(elapsed, 1.0 / 240.0), 1.0 / 30.0)
     )
-    currentOrigin = step.origin
+    if currentOrigin != step.origin {
+      panel.setFrameOrigin(step.origin)
+      currentOrigin = step.origin
+    }
     currentVelocity = step.velocity
-    panel.setFrameOrigin(step.origin)
 
     let remainingDistance = distance(from: step.origin, to: target)
     updateTether(
       panelOrigin: step.origin,
-      cursor: NSEvent.mouseLocation,
+      cursor: cursor,
       lag: remainingDistance
     )
     let speed = sqrt(
       step.velocity.dx * step.velocity.dx + step.velocity.dy * step.velocity.dy
     )
     if remainingDistance < snapThreshold, speed < snapVelocityThreshold {
-      currentOrigin = target
+      if currentOrigin != target {
+        panel.setFrameOrigin(target)
+        currentOrigin = target
+      }
       currentVelocity = .zero
-      panel.setFrameOrigin(target)
       setTetherHidden()
-      animationTimer?.invalidate()
-      animationTimer = nil
-      lastAnimationTimestamp = nil
+      if !model.isCompact {
+        stopAnimating()
+      }
+    }
+  }
+
+  private func stopAnimating() {
+    animationTimer?.invalidate()
+    animationTimer = nil
+    lastAnimationTimestamp = nil
+  }
+
+  private func updateCompactness(cursor: NSPoint, timestamp: TimeInterval, elapsed: TimeInterval) {
+    guard supportsCursorEffects else {
+      resetCursorMotion(at: cursor)
+      return
+    }
+    let isCompact = cursorMotion.sample(at: cursor, timestamp: timestamp, elapsed: elapsed)
+    guard model.isCompact != isCompact else { return }
+
+    let animation =
+      isCompact
+      ? Animation.timingCurve(0.23, 1, 0.32, 1, duration: 0.14)
+      : Animation.timingCurve(0.65, 0, 0.35, 1, duration: 0.24)
+    withAnimation(animation) {
+      model.isCompact = isCompact
+    }
+  }
+
+  private func resetCursorMotion(at cursor: NSPoint? = nil) {
+    cursorMotion.reset(at: cursor)
+    if model.isCompact {
+      model.isCompact = false
     }
   }
 
@@ -327,11 +368,13 @@ final class CursorOverlayWindowController: Sendable {
   }
 
   private func positionAtCursor() {
-    let origin = targetOriginForCursor()
+    let cursor = NSEvent.mouseLocation
+    let origin = targetOrigin(for: cursor)
     currentOrigin = origin
     currentVelocity = .zero
     lastAnimationTimestamp = nil
     panel?.setFrameOrigin(origin)
+    resetCursorMotion(at: cursor)
     setTetherHidden()
   }
 
@@ -346,7 +389,7 @@ final class CursorOverlayWindowController: Sendable {
     cursor: NSPoint,
     lag: CGFloat
   ) {
-    guard supportsTether else {
+    guard supportsCursorEffects else {
       setTetherHidden()
       return
     }
@@ -361,7 +404,8 @@ final class CursorOverlayWindowController: Sendable {
       x: cursor.x - panelOrigin.x,
       y: canvasSize.height - (cursor.y - panelOrigin.y)
     )
-    guard !OverlayCanvas.overlayFrame.contains(rawEndpoint) else {
+    let overlayFrame = OverlayCanvas.overlayFrame(isCompact: model.isCompact)
+    guard !overlayFrame.contains(rawEndpoint) else {
       setTetherHidden()
       return
     }
@@ -371,8 +415,8 @@ final class CursorOverlayWindowController: Sendable {
       y: min(max(rawEndpoint.y, 2), canvasSize.height - 2)
     )
     let anchor = CGPoint(
-      x: min(max(rawEndpoint.x, OverlayCanvas.overlayFrame.minX), OverlayCanvas.overlayFrame.maxX),
-      y: min(max(rawEndpoint.y, OverlayCanvas.overlayFrame.minY), OverlayCanvas.overlayFrame.maxY)
+      x: min(max(rawEndpoint.x, overlayFrame.minX), overlayFrame.maxX),
+      y: min(max(rawEndpoint.y, overlayFrame.minY), overlayFrame.maxY)
     )
 
     model.tetherAnchor = anchor
@@ -385,12 +429,8 @@ final class CursorOverlayWindowController: Sendable {
     model.tetherStrength = 0
   }
 
-  private var supportsTether: Bool {
-    guard
-      !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
-      model.overlayStatus == nil,
-      model.overlayHint == nil
-    else { return false }
+  private var supportsCursorEffects: Bool {
+    guard model.overlayStatus == nil, model.overlayHint == nil else { return false }
     switch model.state {
     case .recording, .processing:
       return true
@@ -399,8 +439,7 @@ final class CursorOverlayWindowController: Sendable {
     }
   }
 
-  private func targetOriginForCursor() -> NSPoint {
-    let mouseLocation = NSEvent.mouseLocation
+  private func targetOrigin(for mouseLocation: NSPoint) -> NSPoint {
     guard let screen = screen(containing: mouseLocation) ?? NSScreen.main ?? NSScreen.screens.first
     else {
       return currentOrigin ?? .zero

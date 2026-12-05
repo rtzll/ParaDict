@@ -67,4 +67,48 @@ struct OverlayPlacementTests {
     #expect(step.velocity.dx > 0)
     #expect(step.velocity.dy > 0)
   }
+
+  @Test func collapseRequiresFastCursorTravel() {
+    var motion = OverlayPlacement.CursorMotion()
+    let frame: TimeInterval = 1.0 / 60.0
+    motion.reset(at: .zero)
+
+    let slow = motion.sample(at: NSPoint(x: 4, y: 0), timestamp: frame, elapsed: frame)
+    let fast = motion.sample(at: NSPoint(x: 30, y: 0), timestamp: 2 * frame, elapsed: frame)
+
+    #expect(!slow)
+    #expect(fast)
+  }
+
+  @Test func movingAgainDelaysExpansionButPointerJitterDoesNot() {
+    var motion = OverlayPlacement.CursorMotion()
+    let frame: TimeInterval = 1.0 / 60.0
+    let first = NSPoint(x: 30, y: 0)
+    let second = NSPoint(x: 36, y: 0)
+    motion.reset(at: .zero)
+
+    let collapsed = motion.sample(at: first, timestamp: 0.02, elapsed: frame)
+    let stillCompact = motion.sample(at: second, timestamp: 0.3, elapsed: frame)
+    let beforeSettle = motion.sample(at: second, timestamp: 0.6, elapsed: frame)
+    let afterSettle = motion.sample(at: NSPoint(x: 37, y: 0), timestamp: 0.63, elapsed: frame)
+
+    #expect(collapsed)
+    #expect(stillCompact)
+    #expect(beforeSettle)
+    #expect(!afterSettle)
+  }
+
+  @Test func resettingCursorMotionStartsExpanded() {
+    var motion = OverlayPlacement.CursorMotion()
+    let frame: TimeInterval = 1.0 / 60.0
+    let location = NSPoint(x: 30, y: 0)
+    motion.reset(at: .zero)
+    let collapsed = motion.sample(at: location, timestamp: 0.02, elapsed: frame)
+
+    motion.reset(at: location)
+    let expanded = motion.sample(at: location, timestamp: 0.04, elapsed: frame)
+
+    #expect(collapsed)
+    #expect(!expanded)
+  }
 }
