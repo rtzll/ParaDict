@@ -162,8 +162,9 @@ final class AudioRecorder: Sendable {
     transitionInFlight = true
     defer { transitionInFlight = false }
 
+    let capturingURL = recordingURL
     let frameCount = await stopCaptureAndTimer()
-    guard let url = recordingURL else { return nil }
+    guard let url = capturingURL, recordingURL == url, state.isRecording else { return nil }
     guard let frameCount else {
       handleCaptureFailure(message: "Could not finalize the recording file.")
       return nil

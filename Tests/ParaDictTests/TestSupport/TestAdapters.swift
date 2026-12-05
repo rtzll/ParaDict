@@ -80,11 +80,13 @@ final class TestTranscriptionProvider: TranscriptionProviding, @unchecked Sendab
 final class TestRecordingPersistence: RecordingHistoryWriting, @unchecked Sendable {
   var completedSaveError: Error?
   var failedSaveError: Error?
+  var onCompletedSave: (() -> Void)?
   private(set) var completedRecordings: [Recording] = []
   private(set) var failedRecordings: [Recording] = []
   private(set) var discardedAudioURLs: [URL] = []
 
   func saveWithExistingAudio(_ recording: Recording) async throws {
+    onCompletedSave?()
     if let completedSaveError {
       throw completedSaveError
     }

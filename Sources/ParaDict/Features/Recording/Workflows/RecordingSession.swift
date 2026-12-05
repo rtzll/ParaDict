@@ -117,9 +117,11 @@ final class RecordingSession: Sendable {
     }
   }
 
-  func stopAndTranscribe() async {
+  func stopAndTranscribe(latency: DictationLatency = DictationLatency()) async {
     await performEndedRecordingTransition {
-      guard let capture = await captureShutdownWorkflow.stopCaptureForTranscription() else {
+      guard
+        let capture = await captureShutdownWorkflow.stopCaptureForTranscription(latency: latency)
+      else {
         return
       }
 

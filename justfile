@@ -6,6 +6,11 @@ install_path := "/Applications/ParaDict.app"
 default:
     @just --list --unsorted
 
+# Stream time in milliseconds from the stop shortcut through paste dispatch
+[group('dev')]
+latency:
+    log stream --style compact --level debug --predicate 'subsystem == "{{bundle_id}}" AND category == "DictationLatency"'
+
 # Kill existing, build, sign, install to /Applications, and launch
 [group('dev')]
 dev: kill package

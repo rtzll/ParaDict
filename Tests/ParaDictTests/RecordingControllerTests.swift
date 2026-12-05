@@ -194,6 +194,10 @@ struct RecordingControllerTests {
     controller.setRecordingSessionStateForTesting(.processing)
     controller.partialTranscript = "partial text"
     controller.overlayStatus = OverlayStatus(kind: .warning, title: "Existing", message: "status")
+    recordings.onCompletedSave = { [weak controller] in
+      #expect(controller?.recordingSessionState == .idle)
+      #expect(pasteboard.copiedTexts == ["hello world"])
+    }
 
     await controller.transcribe(
       CompletedRecordingCapture(

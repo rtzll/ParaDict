@@ -20,6 +20,8 @@ ParaDict can clean English transcripts locally after transcription using
 [S1-mini by Superwhisper](https://huggingface.co/mlx-community/S1-mini-MLX-4bit).
 Enable it from the menu bar's Cleanup section. The approximately 331 MB model is downloaded on
 first use, runs on-device with MLX, and falls back to the original transcript if it is unavailable.
+Turn on **Prefer Faster Pasting** to use the original transcript when cleanup takes longer than
+200 ms.
 
 If `just dev` fails because the signing identity is missing, open Keychain Access, create a new self-signed certificate, choose `Code Signing`, name it `local-dev`, then rerun `just dev` or set `DEV_CODESIGN_IDENTITY` to a different installed identity.
 

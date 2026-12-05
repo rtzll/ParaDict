@@ -162,7 +162,9 @@ final class RecordingController: Sendable {
   }
 
   func stopAndTranscribe() {
-    Task { await recordingSession.stopAndTranscribe() }
+    let latency = DictationLatency()
+    latency.mark(.stopRequested)
+    Task { await recordingSession.stopAndTranscribe(latency: latency) }
   }
 
   func cancelRecording() {
