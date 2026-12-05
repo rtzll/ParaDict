@@ -25,10 +25,27 @@ struct RecordingHistoryTests {
     }
     let history = RecordingHistory(initialRecordings: recordings)
 
-    await history.performRetention()
+    history.startRetention()
+    await history.awaitScheduledRetentionForTesting()
 
     #expect(history.recordings.count == 51)
     #expect(history.statistics.totalRecordings == 51)
+  }
+
+  @Test func audioExpiresWithoutAnotherRecordingOrHistoryAction() async throws {
+    let recording = makeRecording(
+      id: UUID().uuidString, duration: 12, text: "Retained transcript", createdAt: Date())
+    defer { try? FileManager.default.removeItem(at: recording.storageDirectory) }
+    try FileManager.default.createDirectory(
+      at: recording.storageDirectory, withIntermediateDirectories: true)
+    try Data([1]).write(to: recording.audioURL)
+    let history = RecordingHistory(initialRecordings: [recording], wavRetentionInterval: 0.05)
+
+    history.startRetention()
+    await history.awaitScheduledRetentionForTesting()
+
+    #expect(!recording.hasAudioFile)
+    #expect(history.recordings.first?.transcription?.text == "Retained transcript")
   }
 
   @Test func exportFailureStillLeavesACompleteHistoryRecord() async throws {
@@ -55,11 +72,12 @@ struct RecordingHistoryTests {
     id: String,
     duration: TimeInterval,
     text: String?,
-    status: RecordingStatus = .completed
+    status: RecordingStatus = .completed,
+    createdAt: Date = Date(timeIntervalSince1970: 0)
   ) -> Recording {
     Recording(
       id: id,
-      createdAt: Date(timeIntervalSince1970: 0),
+      createdAt: createdAt,
       recording: RecordingInfo(
         duration: duration,
         sampleRate: 16_000,

@@ -81,18 +81,20 @@ actor RecordingFileStore: Sendable {
     return loaded.sorted { $0.createdAt > $1.createdAt }
   }
 
-  func removeAudioFiles(at urls: [URL]) {
-    for url in urls { removeAudioFile(at: url) }
+  func removeAudioFiles(at urls: [URL]) -> [URL] {
+    urls.filter { !removeAudioFile(at: $0) }
   }
 
-  private func removeAudioFile(at url: URL) {
-    guard fileManager.fileExists(atPath: url.path) else { return }
+  private func removeAudioFile(at url: URL) -> Bool {
+    guard fileManager.fileExists(atPath: url.path) else { return true }
     do {
       try fileManager.removeItem(at: url)
+      return true
     } catch {
       logger.warning(
         "Failed to remove retained audio file at \(url.path, privacy: .public): \(error.localizedDescription)"
       )
+      return false
     }
   }
 
@@ -164,22 +166,27 @@ actor RecordingFileStore: Sendable {
 @Observable
 @MainActor
 final class RecordingHistory: Sendable {
+  static let audioRetentionMinutes = 15
   private(set) var recordings: [Recording] {
     didSet { statistics = RecordingStatistics(recordings: recordings) }
   }
   private(set) var statistics: RecordingStatistics
 
   private let fileStore: RecordingFileStore
-  private let wavRetentionInterval: TimeInterval = 15 * 60  // 15 minutes
+  private let wavRetentionInterval: TimeInterval
+  @ObservationIgnored private var retentionStarted = false
+  @ObservationIgnored private var audioExpirations: [URL: Date] = [:]
   @ObservationIgnored private var retentionTask: Task<Void, Never>?
 
   init(
     fileStore: RecordingFileStore = RecordingFileStore(),
-    initialRecordings: [Recording] = []
+    initialRecordings: [Recording] = [],
+    wavRetentionInterval: TimeInterval = TimeInterval(RecordingHistory.audioRetentionMinutes * 60)
   ) {
     self.fileStore = fileStore
     self.recordings = initialRecordings
     self.statistics = RecordingStatistics(recordings: initialRecordings)
+    self.wavRetentionInterval = wavRetentionInterval
   }
 
   deinit {
@@ -204,6 +211,11 @@ final class RecordingHistory: Sendable {
     let index = updated.firstIndex { $0.createdAt <= recording.createdAt } ?? updated.endIndex
     updated.insert(recording, at: index)
     recordings = updated
+    if retentionStarted {
+      audioExpirations[recording.audioURL] = recording.createdAt.addingTimeInterval(
+        wavRetentionInterval)
+      scheduleRetention()
+    }
   }
 
   func saveFailedRecording(_ recording: Recording) async throws {
@@ -214,6 +226,8 @@ final class RecordingHistory: Sendable {
   func delete(_ recording: Recording) async throws {
     try await fileStore.delete(recording)
     recordings.removeAll { $0.id == recording.id }
+    audioExpirations[recording.audioURL] = nil
+    if retentionStarted { scheduleRetention() }
   }
 
   func discardCapture(at audioURL: URL) async {
@@ -224,6 +238,7 @@ final class RecordingHistory: Sendable {
 
   func loadAll() async throws {
     recordings = try await fileStore.loadAll()
+    if retentionStarted { rebuildRetentionSchedule() }
   }
 
   // MARK: - Query
@@ -239,20 +254,58 @@ final class RecordingHistory: Sendable {
   // MARK: - Retention
 
   func startRetention() {
-    guard retentionTask == nil else { return }
+    guard !retentionStarted else { return }
+    retentionStarted = true
+    rebuildRetentionSchedule()
+  }
+
+  private func rebuildRetentionSchedule() {
+    audioExpirations = [:]
+    for recording in recordings {
+      audioExpirations[recording.audioURL] = recording.createdAt.addingTimeInterval(
+        wavRetentionInterval)
+    }
+    scheduleRetention()
+  }
+
+  private func scheduleRetention() {
+    retentionTask?.cancel()
+    guard let next = audioExpirations.values.min() else {
+      retentionTask = nil
+      return
+    }
+    let delay = max(0, next.timeIntervalSinceNow)
     retentionTask = Task(priority: .background) { [weak self] in
-      while !Task.isCancelled, self != nil {
-        await self?.performRetention()
-        do {
-          try await Task.sleep(for: .seconds(60))
-        } catch { return }
+      do {
+        try await Task.sleep(for: .seconds(delay))
+      } catch {
+        return
       }
+      guard !Task.isCancelled, let self else { return }
+      self.retentionTask = nil
+      await self.expireDueAudio()
     }
   }
 
-  func performRetention() async {
-    let cutoff = Date().addingTimeInterval(-wavRetentionInterval)
-    let expired = recordings.filter { $0.createdAt < cutoff }.map(\.audioURL)
-    await fileStore.removeAudioFiles(at: expired)
+  private func expireDueAudio() async {
+    let now = Date()
+    let due = audioExpirations.filter { $0.value <= now }
+    for url in due.keys { audioExpirations[url] = nil }
+    scheduleRetention()
+
+    let failed = await fileStore.removeAudioFiles(at: Array(due.keys))
+    guard !failed.isEmpty else { return }
+    let retryAt = Date().addingTimeInterval(60)
+    let retainedURLs = Set(recordings.map(\.audioURL))
+    for url in failed where retainedURLs.contains(url) && audioExpirations[url] == nil {
+      audioExpirations[url] = retryAt
+    }
+    scheduleRetention()
   }
+
+  #if DEBUG
+    func awaitScheduledRetentionForTesting() async {
+      await retentionTask?.value
+    }
+  #endif
 }
