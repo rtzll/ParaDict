@@ -25,7 +25,7 @@ struct RecordingHeaderPresentationTests {
     )
 
     #expect(presentation.title == "Ready")
-    #expect(presentation.detail == "Set a shortcut below to start dictating")
+    #expect(presentation.detail == "Set a recording shortcut in Settings")
   }
 
   @Test func incompletePermissionsFocusTheHeaderOnSetup() {

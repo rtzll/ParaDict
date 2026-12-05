@@ -3,6 +3,7 @@ import SwiftUI
 struct MenuBarView: View {
   @Environment(MenuBarViewModel.self) private var viewModel
   @State private var page: Page = .controls
+  @State private var settingsExpanded = false
   @State private var copyStatus: String?
 
   var body: some View {
@@ -33,41 +34,43 @@ struct MenuBarView: View {
       Divider()
         .padding(.horizontal, 12)
 
-      if viewModel.canCopyLastTranscript {
-        Button {
-          let copied = viewModel.copyLastTranscript()
-          copyStatus = copied ? "Transcript Copied" : "Copy Failed"
-          if copied { AccessibilityNotification.Announcement("Transcript copied").post() }
-        } label: {
-          Label(copyStatus ?? "Copy Last Transcript", systemImage: "doc.on.doc")
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .padding(.horizontal, 16)
-        .padding(.top, 12)
+      Button {
+        let copied = viewModel.copyLastTranscript()
+        copyStatus = copied ? "Transcript Copied" : "Copy Failed"
+        if copied { AccessibilityNotification.Announcement("Transcript copied").post() }
+      } label: {
+        Label(copyStatus ?? "Copy Last Transcript", systemImage: "doc.on.doc")
+          .frame(maxWidth: .infinity, alignment: .leading)
       }
+      .controlSize(.regular)
+      .disabled(!viewModel.canCopyLastTranscript)
+      .accessibilityLabel("Copy Last Transcript")
+      .accessibilityValue(copyStatus ?? "")
+      .padding(.horizontal, 16)
+      .padding(.vertical, 12)
 
       if !viewModel.snapshot.allPermissionsGranted {
         PermissionsBanner()
           .padding(.horizontal, 16)
-          .padding(.top, 14)
+          .padding(.bottom, 12)
       }
 
-      VStack(spacing: 20) {
-        MicrophoneSection()
-        ShortcutSection()
-        CleanupSection()
+      Divider()
+        .padding(.horizontal, 12)
+
+      DisclosureGroup(isExpanded: $settingsExpanded) {
+        VStack(spacing: 16) {
+          MicrophoneSection()
+          ShortcutSection()
+          CleanupSection()
+        }
+        .padding(.top, 12)
+      } label: {
+        Label("Settings", systemImage: "gearshape")
+          .font(.callout.weight(.medium))
       }
       .padding(.horizontal, 16)
-      .padding(.vertical, 14)
-
-      if viewModel.snapshot.allPermissionsGranted {
-        Divider()
-          .padding(.horizontal, 12)
-
-        StatsBarView()
-          .padding(.horizontal, 16)
-          .padding(.vertical, 8)
-      }
+      .padding(.vertical, 10)
 
       Divider()
         .padding(.horizontal, 12)

@@ -42,6 +42,10 @@ struct HistoryView: View {
       Divider()
         .padding(.horizontal, 12)
 
+      StatsBarView()
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+
       VStack(alignment: .leading, spacing: 6) {
         Text("Recent Transcripts")
           .font(.caption.weight(.semibold))

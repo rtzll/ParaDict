@@ -36,7 +36,7 @@ struct RecordingHeaderPresentation: Equatable, Sendable {
   ) -> String? {
     guard case .ready = modelReadiness.tone else { return nil }
     guard let shortcut else {
-      return "Set a shortcut below to start dictating"
+      return "Set a recording shortcut in Settings"
     }
     return "Press \(shortcut.compactDisplayString) to dictate"
   }

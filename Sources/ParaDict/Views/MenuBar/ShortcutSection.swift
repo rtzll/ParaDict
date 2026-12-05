@@ -43,20 +43,17 @@ struct ShortcutSection: View {
           isEditing = true
         } label: {
           HStack(spacing: 8) {
-            Text("Toggle Recording")
-              .font(.body)
+            Text(
+              viewModel.snapshot.toggleRecordingShortcut == nil
+                ? "Set Recording Shortcut" : "Edit Recording Shortcut"
+            )
+            .font(.body)
 
             Spacer(minLength: 12)
-
-            if let shortcut = viewModel.snapshot.toggleRecordingShortcut {
-              Text(shortcut.compactDisplayString)
-                .font(.system(.callout, design: .monospaced, weight: .medium))
-                .foregroundColor(.secondary)
-            } else {
-              Text("Not Set")
-                .font(.callout)
-                .foregroundColor(.secondary)
-            }
+            Image(systemName: "pencil")
+              .font(.caption)
+              .foregroundStyle(.secondary)
+              .accessibilityHidden(true)
           }
           .padding(.horizontal, 10)
           .padding(.vertical, 8)
@@ -67,10 +64,6 @@ struct ShortcutSection: View {
           .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("Toggle recording shortcut")
-        .accessibilityValue(
-          viewModel.snapshot.toggleRecordingShortcut?.compactDisplayString ?? "Not set"
-        )
         .accessibilityHint("Record a new keyboard shortcut")
         .onHover { hovering in
           withAnimation(.easeInOut(duration: 0.12)) {

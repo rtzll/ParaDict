@@ -80,9 +80,17 @@ final class MenuBarViewModel: Sendable {
   var historyStatistics: RecordingStatistics { recordingHistory.statistics }
   var recentHistoryItems: [Recording] { recordingHistory.recentHistoryItems }
 
-  var canCopyLastTranscript: Bool { recordingController.lastTranscript != nil }
+  var canCopyLastTranscript: Bool {
+    recordingController.lastTranscript != nil || recordingHistory.recentHistoryItems.first != nil
+  }
 
-  func copyLastTranscript() -> Bool { recordingController.copyLastTranscript() }
+  func copyLastTranscript() -> Bool {
+    if recordingController.lastTranscript != nil { return recordingController.copyLastTranscript() }
+    guard let transcript = recordingHistory.recentHistoryItems.first?.transcription else {
+      return false
+    }
+    return pasteboard.copy(transcript.text)
+  }
 
   func selectDevice(_ device: AudioInputDevice) {
     recordingController.selectDevice(device)
