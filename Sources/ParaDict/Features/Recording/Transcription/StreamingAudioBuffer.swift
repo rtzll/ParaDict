@@ -35,19 +35,23 @@ private struct StreamingPCMConverter {
   func finish() -> [Float]? { convert(nil) }
 
   private func convert(_ input: AVAudioPCMBuffer?) -> [Float]? {
-    let supplied = OSAllocatedUnfairLock(initialState: false)
-    let provideInput: AVAudioConverterInputBlock = { _, status in
-      guard let input else {
-        status.pointee = .endOfStream
-        return nil
+    // Older SDKs require a Sendable callback. The lock keeps the prepared buffer
+    // alive for the synchronous conversion and hands it to the converter once.
+    let inputState = OSAllocatedUnfairLock(uncheckedState: (buffer: input, didSupply: false))
+    let provideInput: AVAudioConverterInputBlock = { @Sendable _, status in
+      inputState.withLockUnchecked { state in
+        guard let buffer = state.buffer else {
+          status.pointee = .endOfStream
+          return nil
+        }
+        guard !state.didSupply else {
+          status.pointee = .noDataNow
+          return nil
+        }
+        state.didSupply = true
+        status.pointee = .haveData
+        return buffer
       }
-      let didSupply = supplied.withLock { state in
-        let previous = state
-        state = true
-        return previous
-      }
-      status.pointee = didSupply ? .noDataNow : .haveData
-      return didSupply ? nil : input
     }
 
     var samples: [Float] = []
