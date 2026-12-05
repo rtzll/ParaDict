@@ -14,7 +14,7 @@ final class AppContainer {
     let recordingHistory = RecordingHistory()
     let permissions = PermissionsManager()
     let pasteboard = PasteboardService()
-    let cleanupService = S1MiniCleanupService()
+    let cleanupService = CleanupTaggerService()
 
     let recordingController = RecordingController(
       recorder: recorder,

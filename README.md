@@ -16,12 +16,11 @@ This builds, signs, installs ParaDict to `/Applications`, and launches it. ParaD
 
 ## Optional transcript cleanup
 
-ParaDict can clean English transcripts locally after transcription using
-[S1-mini by Superwhisper](https://huggingface.co/mlx-community/S1-mini-MLX-4bit).
-Enable it from the menu bar's Cleanup section. The approximately 331 MB model is downloaded on
-first use, runs on-device with MLX, and falls back to the original transcript if it is unavailable.
-Turn on **Prefer Faster Pasting** to use the original transcript when cleanup takes longer than
-200 ms.
+Enable **Improve Transcripts** under **Cleanup** in the menu bar. ParaDict downloads
+[CleanupTaggerV3.1 by Hex](https://github.com/anomalyco/hex/releases/tag/model-cleanup-tagger-3)
+(about 30 MB) and runs it on this Mac to clean English transcripts. ParaDict uses the original
+transcript if cleanup is unavailable. **Prefer Faster Pasting** also uses the original when
+cleanup exceeds 200 ms.
 
 If `just dev` fails because the signing identity is missing, open Keychain Access, create a new self-signed certificate, choose `Code Signing`, name it `local-dev`, then rerun `just dev` or set `DEV_CODESIGN_IDENTITY` to a different installed identity.
 

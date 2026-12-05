@@ -67,16 +67,10 @@ lint:
 test:
     swift test --disable-sandbox
 
-# Run an opt-in smoke test against the real local S1-mini model
+# Run an opt-in smoke test against the pinned Cleanup Tagger model
 [group('build')]
-s1-smoke-test:
-    #!/usr/bin/env bash
-    set -euo pipefail
-    swift build --build-tests --disable-sandbox
-    bash Scripts/build-metallib.sh
-    bin_path=$(swift build --show-bin-path)
-    cp .build/metallib/mlx.metallib "$bin_path/ParaDictPackageTests.xctest/Contents/MacOS/"
-    PARADICT_S1_SMOKE_TEST=1 swift test --disable-sandbox --skip-build --filter S1MiniCleanupSmokeTests
+cleanup-smoke-test:
+    PARADICT_CLEANUP_SMOKE_TEST=1 swift test --disable-sandbox --filter CleanupTaggerSmokeTests
 
 # Remove build artifacts
 [group('build')]

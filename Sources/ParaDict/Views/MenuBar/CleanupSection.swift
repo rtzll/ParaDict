@@ -42,7 +42,7 @@ struct CleanupSection: View {
       .accessibilityLabel("Transcript cleanup")
       .accessibilityValue(viewModel.snapshot.cleanup.status.description)
       .accessibilityHint(
-        "Clean up transcripts locally with S1-mini by Superwhisper before pasting"
+        "Clean up English transcripts on this Mac before pasting"
       )
       .onHover { hovering in
         withAnimation(.easeInOut(duration: 0.12)) {
@@ -69,13 +69,13 @@ struct CleanupSection: View {
   private var statusText: String {
     switch viewModel.snapshot.cleanup.status.status {
     case .off:
-      return "S1-mini by Superwhisper"
+      return "Cleanup Tagger · English"
     case .preparing:
-      return "Loading S1-mini by Superwhisper…"
+      return "Preparing Cleanup Tagger…"
     case .ready:
-      return "S1-mini by Superwhisper · Ready"
+      return "Cleanup Tagger · Ready"
     case .failed:
-      return "S1-mini by Superwhisper · Load failed"
+      return "Cleanup Tagger · Load failed"
     }
   }
 

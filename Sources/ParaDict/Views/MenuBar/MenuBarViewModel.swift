@@ -27,7 +27,7 @@ final class MenuBarViewModel: Sendable {
   private let permissions: PermissionsManager
   private let pasteboard: PasteboardService
   private let hotkeyRouter: HotkeyRouter
-  private let cleanupService: S1MiniCleanupService
+  private let cleanupService: CleanupTaggerService
   private let openRecordingsFolderAction: @MainActor () -> Void
   private let quitApplicationAction: @MainActor () -> Void
 
@@ -37,7 +37,7 @@ final class MenuBarViewModel: Sendable {
     permissions: PermissionsManager,
     pasteboard: PasteboardService,
     hotkeyRouter: HotkeyRouter,
-    cleanupService: S1MiniCleanupService = S1MiniCleanupService(),
+    cleanupService: CleanupTaggerService = CleanupTaggerService(),
     openRecordingsFolderAction: @escaping @MainActor () -> Void = {
       NSWorkspace.shared.selectFile(
         nil,
