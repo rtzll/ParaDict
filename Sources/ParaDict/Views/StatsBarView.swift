@@ -5,19 +5,19 @@ struct StatsBarView: View {
 
   var body: some View {
     HStack(spacing: 10) {
-      StatSummary(label: "Recordings", value: viewModel.snapshot.statistics.formattedRecordings)
+      StatSummary(label: "Recordings", value: viewModel.historyStatistics.formattedRecordings)
 
       Divider()
         .frame(height: 24)
 
-      StatSummary(label: "Speaking", value: viewModel.snapshot.statistics.formattedSpeakingTime)
+      StatSummary(label: "Speaking", value: viewModel.historyStatistics.formattedSpeakingTime)
 
       Divider()
         .frame(height: 24)
 
-      StatSummary(label: "Words", value: viewModel.snapshot.statistics.formattedWords)
+      StatSummary(label: "Words", value: viewModel.historyStatistics.formattedWords)
     }
-    .help("Average \(viewModel.snapshot.statistics.averageWPM) words per minute")
+    .help("Average \(viewModel.historyStatistics.averageWPM) words per minute")
   }
 }
 

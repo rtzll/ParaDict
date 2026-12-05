@@ -164,7 +164,10 @@ actor RecordingFileStore: Sendable {
 @Observable
 @MainActor
 final class RecordingHistory: Sendable {
-  private(set) var recordings: [Recording]
+  private(set) var recordings: [Recording] {
+    didSet { statistics = RecordingStatistics(recordings: recordings) }
+  }
+  private(set) var statistics: RecordingStatistics
 
   private let fileStore: RecordingFileStore
   private let wavRetentionInterval: TimeInterval = 15 * 60  // 15 minutes
@@ -176,6 +179,7 @@ final class RecordingHistory: Sendable {
   ) {
     self.fileStore = fileStore
     self.recordings = initialRecordings
+    self.statistics = RecordingStatistics(recordings: initialRecordings)
   }
 
   deinit {
@@ -196,9 +200,10 @@ final class RecordingHistory: Sendable {
   }
 
   private func insertRecording(_ recording: Recording) {
-    recordings.removeAll { $0.id == recording.id }
-    let index = recordings.firstIndex { $0.createdAt <= recording.createdAt } ?? recordings.endIndex
-    recordings.insert(recording, at: index)
+    var updated = recordings.filter { $0.id != recording.id }
+    let index = updated.firstIndex { $0.createdAt <= recording.createdAt } ?? updated.endIndex
+    updated.insert(recording, at: index)
+    recordings = updated
   }
 
   func saveFailedRecording(_ recording: Recording) async throws {
@@ -228,12 +233,7 @@ final class RecordingHistory: Sendable {
   }
 
   var recentHistoryItems: [Recording] {
-    let filtered = recordings.filter { $0.transcription != nil }
-    return Array(filtered.prefix(3))
-  }
-
-  var statistics: RecordingStatistics {
-    RecordingStatistics(recordings: recordings)
+    Array(recordings.lazy.filter { $0.transcription != nil }.prefix(3))
   }
 
   // MARK: - Retention

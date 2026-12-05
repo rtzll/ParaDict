@@ -26,11 +26,11 @@ struct RecordingHeaderView: View {
       Spacer()
 
       if viewModel.snapshot.recordingState.isRecording {
-        Text(formatDuration(viewModel.snapshot.currentDuration))
+        Text(formatDuration(viewModel.recordingDuration))
           .font(.system(.caption, design: .monospaced))
           .foregroundColor(.secondary)
           .accessibilityLabel("Recording duration")
-          .accessibilityValue(formatDuration(viewModel.snapshot.currentDuration))
+          .accessibilityValue(formatDuration(viewModel.recordingDuration))
       } else if viewModel.snapshot.allPermissionsGranted,
         viewModel.snapshot.modelReadiness.showsProgress
       {

@@ -37,12 +37,6 @@ struct OverlaySnapshot: Equatable, Sendable {
   let hint: OverlayHint?
 }
 
-struct RecordingPresentationSnapshot: Sendable {
-  let overlay: OverlaySnapshot
-  let modelReadiness: ModelReadinessMenuPresentation
-  let audioDevice: AudioDeviceSnapshot
-}
-
 /// Loads the ASR model and turns a recorded audio file into text.
 /// Default conformer: `ParakeetProvider`.
 @MainActor

@@ -50,7 +50,7 @@ struct HistoryView: View {
           .tracking(0.5)
           .padding(.horizontal, 10)
 
-        if viewModel.snapshot.recentHistoryItems.isEmpty {
+        if viewModel.recentHistoryItems.isEmpty {
           Text("No recent transcripts")
             .font(.body)
             .foregroundColor(.secondary)
@@ -59,7 +59,7 @@ struct HistoryView: View {
             .padding(.horizontal, 10)
         } else {
           VStack(spacing: 2) {
-            ForEach(viewModel.snapshot.recentHistoryItems) { recording in
+            ForEach(viewModel.recentHistoryItems) { recording in
               HistoryRow(recording: recording)
             }
           }

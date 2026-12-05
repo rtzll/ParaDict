@@ -4,7 +4,6 @@ import Observation
 
 struct MenuBarSnapshot: Sendable {
   let recordingState: RecordingState
-  let currentDuration: TimeInterval
   let modelReadiness: ModelReadinessMenuPresentation
   let allPermissionsGranted: Bool
   let accessibilityGranted: Bool
@@ -15,8 +14,6 @@ struct MenuBarSnapshot: Sendable {
   let effectiveDeviceName: String
   let isSelectedDeviceAvailable: Bool
   let availableDevices: [AudioInputDevice]
-  let recentHistoryItems: [Recording]
-  let statistics: RecordingStatistics
   let toggleRecordingShortcut: CustomShortcut?
   let cleanup: CleanupMenuPresentation
 }
@@ -61,26 +58,27 @@ final class MenuBarViewModel: Sendable {
   }
 
   var snapshot: MenuBarSnapshot {
-    let recording = recordingController.presentationSnapshot
+    let audioDevice = recordingController.audioDeviceSnapshot
     return MenuBarSnapshot(
-      recordingState: recording.overlay.state,
-      currentDuration: recording.overlay.duration,
-      modelReadiness: recording.modelReadiness,
+      recordingState: recordingController.displayState,
+      modelReadiness: recordingController.modelReadinessPresentation,
       allPermissionsGranted: permissions.allGranted,
       accessibilityGranted: permissions.accessibilityGranted,
       microphoneGranted: permissions.microphoneGranted,
-      inputMode: recording.audioDevice.inputMode,
-      selectedDeviceUID: recording.audioDevice.selectedDeviceUID,
-      systemDefaultDeviceName: recording.audioDevice.systemDefaultDeviceName,
-      effectiveDeviceName: recording.audioDevice.effectiveDeviceName,
-      isSelectedDeviceAvailable: recording.audioDevice.isSelectedDeviceAvailable,
-      availableDevices: recording.audioDevice.availableDevices,
-      recentHistoryItems: recordingHistory.recentHistoryItems,
-      statistics: recordingHistory.statistics,
+      inputMode: audioDevice.inputMode,
+      selectedDeviceUID: audioDevice.selectedDeviceUID,
+      systemDefaultDeviceName: audioDevice.systemDefaultDeviceName,
+      effectiveDeviceName: audioDevice.effectiveDeviceName,
+      isSelectedDeviceAvailable: audioDevice.isSelectedDeviceAvailable,
+      availableDevices: audioDevice.availableDevices,
       toggleRecordingShortcut: CustomShortcutStorage.get(.toggleRecording),
       cleanup: cleanupService.menuPresentation
     )
   }
+
+  var recordingDuration: TimeInterval { recordingController.recorder.currentDuration }
+  var historyStatistics: RecordingStatistics { recordingHistory.statistics }
+  var recentHistoryItems: [Recording] { recordingHistory.recentHistoryItems }
 
   var canCopyLastTranscript: Bool { recordingController.lastTranscript != nil }
 

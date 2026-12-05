@@ -108,30 +108,26 @@ final class RecordingController: Sendable {
     modelReadiness.menuPresentation
   }
 
-  var presentationSnapshot: RecordingPresentationSnapshot {
-    RecordingPresentationSnapshot(
-      overlay: OverlaySnapshot(
-        state: displayState,
-        duration: recorder.currentDuration,
-        meterLevel: recorder.meterLevel,
-        partialTranscript: partialTranscript,
-        status: overlayStatus,
-        hint: overlayHint
-      ),
-      modelReadiness: modelReadiness.menuPresentation,
-      audioDevice: AudioDeviceSnapshot(
-        inputMode: deviceManager.inputMode,
-        selectedDeviceUID: deviceManager.selectedDeviceUID,
-        systemDefaultDeviceName: deviceManager.systemDefaultDeviceName,
-        effectiveDeviceName: deviceManager.effectiveDeviceName,
-        isSelectedDeviceAvailable: deviceManager.isSelectedDeviceAvailable,
-        availableDevices: deviceManager.availableDevices
-      )
+  var overlaySnapshot: OverlaySnapshot {
+    OverlaySnapshot(
+      state: displayState,
+      duration: recorder.currentDuration,
+      meterLevel: recorder.meterLevel,
+      partialTranscript: partialTranscript,
+      status: overlayStatus,
+      hint: overlayHint
     )
   }
 
-  var overlaySnapshot: OverlaySnapshot {
-    presentationSnapshot.overlay
+  var audioDeviceSnapshot: AudioDeviceSnapshot {
+    AudioDeviceSnapshot(
+      inputMode: deviceManager.inputMode,
+      selectedDeviceUID: deviceManager.selectedDeviceUID,
+      systemDefaultDeviceName: deviceManager.systemDefaultDeviceName,
+      effectiveDeviceName: deviceManager.effectiveDeviceName,
+      isSelectedDeviceAvailable: deviceManager.isSelectedDeviceAvailable,
+      availableDevices: deviceManager.availableDevices
+    )
   }
 
   func selectDevice(_ device: AudioInputDevice) {
