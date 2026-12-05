@@ -25,7 +25,6 @@ struct CleanupSection: View {
             .font(.caption)
             .foregroundColor(statusColor)
             .lineLimit(1)
-            .contentTransition(.opacity)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
       }
@@ -37,31 +36,26 @@ struct CleanupSection: View {
       .background(
         RoundedRectangle(cornerRadius: 10)
           .fill(isHovering ? Color.primary.opacity(0.06) : Color.primary.opacity(0.04))
+          .animation(.easeInOut(duration: 0.12), value: isHovering)
       )
-      .animation(.easeInOut(duration: 0.15), value: statusText)
       .accessibilityLabel("Transcript cleanup")
       .accessibilityValue(viewModel.snapshot.cleanup.status.description)
       .accessibilityHint(
         "Clean up English transcripts on this Mac before pasting"
       )
-      .onHover { hovering in
-        withAnimation(.easeInOut(duration: 0.12)) {
-          isHovering = hovering
-        }
-      }
+      .onHover { isHovering = $0 }
 
-      if viewModel.snapshot.cleanup.isEnabled {
-        Toggle(
-          "Prefer Faster Pasting",
-          isOn: Binding(
-            get: { viewModel.snapshot.cleanup.prefersFastPaste },
-            set: { viewModel.setCleanupPrefersFastPaste($0) }
-          )
+      Toggle(
+        "Prefer Faster Pasting",
+        isOn: Binding(
+          get: { viewModel.snapshot.cleanup.prefersFastPaste },
+          set: { viewModel.setCleanupPrefersFastPaste($0) }
         )
-        .controlSize(.small)
-        .padding(.horizontal, 10)
-        .accessibilityHint("Paste the raw transcript if cleanup takes longer than 200 milliseconds")
-      }
+      )
+      .controlSize(.small)
+      .disabled(!viewModel.snapshot.cleanup.isEnabled)
+      .padding(.horizontal, 10)
+      .accessibilityHint("Paste the raw transcript if cleanup takes longer than 200 milliseconds")
     }
     .frame(maxWidth: .infinity, alignment: .leading)
   }

@@ -59,6 +59,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
   private func setupPopover() {
     popover = NSPopover()
     popover.behavior = .transient
+    // Keep the frame in sync with SwiftUI when the menu content changes height.
+    popover.animates = false
     popover.contentViewController = VibrancyHostingController(
       rootView: MenuBarView().environment(menuBarViewModel)
     )

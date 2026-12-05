@@ -59,7 +59,7 @@ struct MenuBarView: View {
       Divider()
         .padding(.horizontal, 12)
 
-      DisclosureGroup(isExpanded: $settingsExpanded) {
+      DisclosureGroup(isExpanded: settingsExpansion) {
         VStack(spacing: 16) {
           MicrophoneSection()
           ShortcutSection()
@@ -80,6 +80,17 @@ struct MenuBarView: View {
         page = .history
       }
     }
+  }
+
+  private var settingsExpansion: Binding<Bool> {
+    Binding(
+      get: { settingsExpanded },
+      set: { expanded in
+        var transaction = Transaction(animation: nil)
+        transaction.disablesAnimations = true
+        withTransaction(transaction) { settingsExpanded = expanded }
+      }
+    )
   }
 
   private enum Page {
