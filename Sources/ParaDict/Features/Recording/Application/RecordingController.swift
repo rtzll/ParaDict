@@ -19,7 +19,8 @@ final class RecordingController: Sendable {
   var partialTranscript = ""
   var overlayStatus: OverlayStatus?
   var overlayHint: OverlayHint?
-  private(set) var lastTranscript: String?
+  private var latestTranscript: (recordingId: String, text: String)?
+  var lastTranscript: String? { latestTranscript?.text }
 
   let maxRecordingDuration: TimeInterval = 600.0
   var warningDuration: TimeInterval { maxRecordingDuration * 0.8 }
@@ -180,7 +181,7 @@ final class RecordingController: Sendable {
       },
       onDelivery: { text, delivery in
         guard recordingSession.isProcessing(capture.recordingId) else { return }
-        lastTranscript = text
+        latestTranscript = (capture.recordingId, text)
         resetTranscriptionPresentation()
         presentFeedback(.init(.transcriptDelivered(delivery)))
         capture.latency?.mark(.readyForShortcut)
@@ -211,6 +212,11 @@ final class RecordingController: Sendable {
   func copyLastTranscript() -> Bool {
     guard let lastTranscript else { return false }
     return pasteboardWriter.copy(lastTranscript)
+  }
+
+  func forgetTranscript(for recordingId: String) {
+    guard latestTranscript?.recordingId == recordingId else { return }
+    latestTranscript = nil
   }
 
   func handleStreamingPreviewStartupFailure() {

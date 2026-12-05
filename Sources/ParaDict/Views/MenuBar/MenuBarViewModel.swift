@@ -41,7 +41,7 @@ final class MenuBarViewModel: Sendable {
     openRecordingsFolderAction: @escaping @MainActor () -> Void = {
       NSWorkspace.shared.selectFile(
         nil,
-        inFileViewerRootedAtPath: Recording.baseDirectory.deletingLastPathComponent().path
+        inFileViewerRootedAtPath: Recording.baseDirectory.path
       )
     },
     quitApplicationAction: @escaping @MainActor () -> Void = {
@@ -80,15 +80,15 @@ final class MenuBarViewModel: Sendable {
 
   var recordingDuration: TimeInterval { recordingController.recorder.currentDuration }
   var historyStatistics: RecordingStatistics { recordingHistory.statistics }
-  var recentHistoryItems: [Recording] { recordingHistory.recentHistoryItems }
+  var historyItems: [Recording] { recordingHistory.recordings }
 
   var canCopyLastTranscript: Bool {
-    recordingController.lastTranscript != nil || recordingHistory.recentHistoryItems.first != nil
+    recordingController.lastTranscript != nil || recordingHistory.latestTranscript != nil
   }
 
   func copyLastTranscript() -> Bool {
     if recordingController.lastTranscript != nil { return recordingController.copyLastTranscript() }
-    guard let transcript = recordingHistory.recentHistoryItems.first?.transcription else {
+    guard let transcript = recordingHistory.latestTranscript else {
       return false
     }
     return pasteboard.copy(transcript.text)
@@ -130,6 +130,11 @@ final class MenuBarViewModel: Sendable {
 
   func copyRecordingText(_ text: String) -> Bool {
     pasteboard.copy(text)
+  }
+
+  func deleteRecording(_ recording: Recording) async throws {
+    try await recordingHistory.delete(recording)
+    recordingController.forgetTranscript(for: recording.id)
   }
 
   func openRecordingsFolder() {

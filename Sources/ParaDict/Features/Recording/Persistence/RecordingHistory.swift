@@ -69,6 +69,10 @@ actor RecordingFileStore: Sendable {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
         let recording = try decoder.decode(Recording.self, from: data)
+        guard recording.id == id else {
+          logger.warning("Skipping history metadata whose ID does not match its directory")
+          continue
+        }
         loaded.append(recording)
       } catch {
         logger.warning(
@@ -243,12 +247,8 @@ final class RecordingHistory: Sendable {
 
   // MARK: - Query
 
-  var recentRecordings: [Recording] {
-    Array(recordings.prefix(3))
-  }
-
-  var recentHistoryItems: [Recording] {
-    Array(recordings.lazy.filter { $0.transcription != nil }.prefix(3))
+  var latestTranscript: RecordingTranscription? {
+    recordings.lazy.compactMap(\.transcription).first
   }
 
   // MARK: - Retention

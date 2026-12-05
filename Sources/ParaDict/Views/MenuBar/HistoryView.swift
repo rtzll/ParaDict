@@ -3,101 +3,196 @@ import SwiftUI
 
 struct HistoryView: View {
   @Environment(MenuBarViewModel.self) private var viewModel
+  @State private var selectedID: String?
+  @State private var deletionCandidate: Recording?
+  @State private var showingDelete = false
+  @State private var deleteError: String?
+  @State private var deletionInProgress = false
   let onBack: () -> Void
+
+  private var selectedRecording: Recording? {
+    guard let selectedID else { return nil }
+    return viewModel.historyItems.first { $0.id == selectedID }
+  }
 
   var body: some View {
     VStack(spacing: 0) {
-      HStack(spacing: 8) {
-        Button(action: onBack) {
-          Image(systemName: "chevron.left")
-            .font(.caption.weight(.semibold))
-            .frame(width: 24, height: 24)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .keyboardShortcut(.cancelAction)
-        .accessibilityLabel("Back to controls")
-        .help("Back")
-
-        Text("History")
-          .font(.body.weight(.semibold))
-
-        Spacer()
-
-        Button {
-          viewModel.openRecordingsFolder()
-        } label: {
-          Image(systemName: "folder")
-            .font(.body)
-            .frame(width: 24, height: 24)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Open Recordings Folder")
-        .help("Open Recordings Folder")
+      header
+      Divider().padding(.horizontal, 12)
+      if let recording = selectedRecording {
+        details(for: recording)
+      } else {
+        archive
       }
-      .padding(.horizontal, 16)
-      .padding(.vertical, 14)
-
-      Divider()
-        .padding(.horizontal, 12)
-
-      StatsBarView()
-        .padding(.horizontal, 16)
-        .padding(.vertical, 8)
-
-      VStack(alignment: .leading, spacing: 6) {
-        Text("Recent Transcripts")
-          .font(.caption.weight(.semibold))
-          .foregroundColor(.secondary)
-          .textCase(.uppercase)
-          .tracking(0.5)
-          .padding(.horizontal, 10)
-
-        if viewModel.recentHistoryItems.isEmpty {
-          Text("No recent transcripts")
-            .font(.body)
-            .foregroundColor(.secondary)
-            .italic()
-            .padding(.vertical, 10)
-            .padding(.horizontal, 10)
-        } else {
-          VStack(spacing: 2) {
-            ForEach(viewModel.recentHistoryItems) { recording in
-              HistoryRow(recording: recording)
-            }
-          }
-        }
-      }
-      .padding(12)
     }
     .frame(width: 340)
+    .confirmationDialog(
+      "Delete this recording?", isPresented: $showingDelete, titleVisibility: .visible,
+      presenting: deletionCandidate
+    ) { recording in
+      Button("Delete Recording", role: .destructive) {
+        Task { await delete(recording) }
+      }
+    } message: { _ in
+      Text("The transcript and any remaining audio will be removed.")
+    }
+    .alert(
+      "Couldn’t Delete Recording",
+      isPresented: Binding(
+        get: { deleteError != nil },
+        set: { showing in if !showing { deleteError = nil } }
+      )
+    ) {
+      Button("OK", role: .cancel) { deleteError = nil }
+    } message: {
+      Text(deleteError ?? "")
+    }
+  }
+
+  private var header: some View {
+    HStack(spacing: 8) {
+      Button {
+        if selectedID != nil { selectedID = nil } else { onBack() }
+      } label: {
+        Image(systemName: "chevron.left")
+          .font(.caption.weight(.semibold))
+          .frame(width: 24, height: 24)
+          .contentShape(Rectangle())
+      }
+      .buttonStyle(.plain)
+      .keyboardShortcut(.cancelAction)
+      .accessibilityLabel(selectedRecording == nil ? "Back to controls" : "Back to History")
+      .help("Back")
+
+      Text(selectedRecording == nil ? "History" : "Recording")
+        .font(.body.weight(.semibold))
+      Spacer()
+
+      if selectedRecording == nil {
+        Button("Open Recordings Folder", systemImage: "folder") {
+          viewModel.openRecordingsFolder()
+        }
+        .labelStyle(.iconOnly)
+        .buttonStyle(.borderless)
+        .help("Open Recordings Folder")
+      }
+    }
+    .padding(.horizontal, 16)
+    .padding(.vertical, 12)
+  }
+
+  private var archive: some View {
+    VStack(alignment: .leading, spacing: 10) {
+      StatsBarView()
+      Text(
+        "Audio is kept for \(RecordingHistory.audioRetentionMinutes) minutes. Transcripts stay until you delete them."
+      )
+      .font(.caption)
+      .foregroundStyle(.secondary)
+      .fixedSize(horizontal: false, vertical: true)
+      .padding(.horizontal, 4)
+      Divider()
+
+      let recordings = viewModel.historyItems
+      if recordings.isEmpty {
+        Text("No recordings yet")
+          .font(.callout)
+          .foregroundStyle(.secondary)
+          .frame(maxWidth: .infinity, alignment: .leading)
+          .padding(8)
+      } else if recordings.count <= 4 {
+        historyRows(recordings)
+      } else {
+        ScrollView {
+          historyRows(recordings)
+        }
+        .frame(height: 300)
+      }
+    }
+    .padding(.horizontal, 16)
+    .padding(.vertical, 10)
+  }
+
+  private func historyRows(_ recordings: [Recording]) -> some View {
+    LazyVStack(spacing: 2) {
+      ForEach(recordings) { recording in
+        HistoryRow(recording: recording) { selectedID = recording.id }
+      }
+    }
+  }
+
+  private func details(for recording: Recording) -> some View {
+    VStack(alignment: .leading, spacing: 12) {
+      HStack {
+        Text(
+          recording.createdAt.formatted(.dateTime.month(.abbreviated).day().year().hour().minute())
+        )
+        .font(.caption)
+        .foregroundStyle(.secondary)
+        Spacer()
+        if let text = recording.transcription?.text { TranscriptCopyButton(text: text) }
+        Button("Delete Recording", systemImage: "trash", role: .destructive) {
+          deletionCandidate = recording
+          showingDelete = true
+        }
+        .labelStyle(.iconOnly)
+        .buttonStyle(.borderless)
+        .disabled(deletionInProgress)
+        .help("Delete Recording")
+      }
+
+      ScrollView {
+        Text(recording.transcription?.text ?? "No transcription")
+          .font(.body)
+          .textSelection(.enabled)
+          .frame(maxWidth: .infinity, alignment: .leading)
+      }
+      .frame(height: 210)
+    }
+    .padding(16)
+  }
+
+  private func delete(_ recording: Recording) async {
+    guard !deletionInProgress else { return }
+    deletionInProgress = true
+    defer { deletionInProgress = false }
+    do {
+      try await viewModel.deleteRecording(recording)
+      if selectedID == recording.id { selectedID = nil }
+    } catch {
+      deleteError = error.localizedDescription
+    }
   }
 }
 
 private struct HistoryRow: View {
   let recording: Recording
+  let onOpen: () -> Void
 
   var body: some View {
     HStack(spacing: 8) {
-      VStack(alignment: .leading, spacing: 3) {
-        Text(recording.transcription?.text ?? "No transcription")
-          .font(.body)
-          .lineLimit(2)
-          .foregroundStyle(recording.transcription == nil ? .secondary : .primary)
+      Button(action: onOpen) {
+        VStack(alignment: .leading, spacing: 3) {
+          Text(recording.transcription?.text ?? "No transcription")
+            .font(.body)
+            .lineLimit(2)
+            .foregroundStyle(recording.transcription == nil ? .secondary : .primary)
 
-        Text(recording.createdAt.formatted(.dateTime.month(.abbreviated).day().hour().minute()))
-          .font(.caption)
-          .foregroundStyle(.secondary)
+          Text(recording.createdAt.formatted(.dateTime.month(.abbreviated).day().hour().minute()))
+            .font(.caption)
+            .foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
       }
-
-      Spacer(minLength: 12)
+      .buttonStyle(.plain)
+      .accessibilityHint("Show recording details")
 
       if let text = recording.transcription?.text {
         TranscriptCopyButton(text: text)
       }
     }
-    .padding(.horizontal, 10)
+    .padding(.horizontal, 4)
     .padding(.vertical, 8)
   }
 }

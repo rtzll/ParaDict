@@ -68,6 +68,22 @@ struct RecordingHistoryTests {
     #expect(reloaded.transcription?.text == "Still available")
   }
 
+  @Test func deletingARecordingRemovesItsFilesAndUpdatesStatistics() async throws {
+    let recording = makeRecording(id: UUID().uuidString, duration: 12, text: "Delete this")
+    defer { try? FileManager.default.removeItem(at: recording.storageDirectory) }
+    let history = RecordingHistory()
+    let outcome = await history.saveCompletedRecording(recording)
+    #expect(outcome == .saved)
+    #expect(history.statistics.totalWords == 2)
+
+    try await history.delete(recording)
+
+    #expect(!FileManager.default.fileExists(atPath: recording.storageDirectory.path))
+    #expect(history.recordings.isEmpty)
+    #expect(history.latestTranscript == nil)
+    #expect(history.statistics.totalWords == 0)
+  }
+
   private func makeRecording(
     id: String,
     duration: TimeInterval,
