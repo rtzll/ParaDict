@@ -3,7 +3,7 @@
 import Foundation
 
 /// One lossless atom slice and its trailing separator (`src/dictation/cleanup/v2/atoms.rs`).
-nonisolated struct CleanupV3Atom: Equatable, Sendable {
+struct CleanupV3Atom: Equatable, Sendable {
   let core: String
   let trailingSep: String
 }
@@ -13,7 +13,7 @@ nonisolated struct CleanupV3Atom: Equatable, Sendable {
 /// ASCII punctuation stays attached to its word; CJK ideographs and full-width punctuation
 /// become individual atoms; U+2014, U+2013, and `--` belong to the preceding atom's separator;
 /// URLs (`://`), emails (`@`), and leading CLI flags (`--`) stay opaque.
-nonisolated struct CleanupV3Atoms: Equatable, Sendable {
+struct CleanupV3Atoms: Equatable, Sendable {
   let leading: String
   let items: [CleanupV3Atom]
 

@@ -73,12 +73,11 @@ actor CleanupTaggerModel {
     let logits = try Self.scoreWords(atoms.modelWords(), tokenizer: tokenizer, config: config) {
       try Self.runCoreML(model: model, inputIDs: $0)
     }
-    let (rendered, _, _) = try CleanupV3Decoder.decode(
+    let rendered = try CleanupV3Decoder.decode(
       atoms: atoms,
       logits: logits,
       config: config,
-      asr: .parakeet,
-      protectedTerms: CleanupV3ProtectedTerms([])
+      asr: .parakeet
     )
     let result = CleanupV3Post.finish(rendered)
     return result.contains(where: { $0.isLetter || $0.isNumber }) ? result : line

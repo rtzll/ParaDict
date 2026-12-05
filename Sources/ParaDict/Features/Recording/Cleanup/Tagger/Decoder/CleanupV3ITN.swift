@@ -3,7 +3,7 @@
 import Foundation
 
 /// Span categories emitted by Cleanup Tagger v3's BIO span head (`src/dictation/cleanup/v2/itn.rs`).
-nonisolated enum CleanupV3SpanKind: CaseIterable, Equatable, Sendable {
+enum CleanupV3SpanKind: CaseIterable, Equatable, Sendable {
   case number
   case unit
   case email
@@ -15,7 +15,7 @@ nonisolated enum CleanupV3SpanKind: CaseIterable, Equatable, Sendable {
 ///
 /// Only intact surviving spans tagged by the model are formatted; unrecognized spans return `nil`
 /// so the caller keeps the words as heard.
-nonisolated enum CleanupV3ITN {
+enum CleanupV3ITN {
   private static let onesTable: [String: UInt64] = [
     "zero": 0, "oh": 0, "one": 1, "two": 2, "three": 3, "four": 4,
     "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10,

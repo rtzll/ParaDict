@@ -2,65 +2,8 @@
 
 import Foundation
 
-/// Vocabulary protection shared with the schema-3 safety kernel (`src/dictation/cleanup/guard.rs`).
-nonisolated struct CleanupV3ProtectedTerms: Equatable, Sendable {
-  private let terms: Set<String>
-
-  init(_ rawTerms: [String] = []) {
-    var collected: Set<String> = []
-    for phrase in rawTerms {
-      for piece in phrase.split(whereSeparator: {
-        $0.unicodeScalars.allSatisfy(\.properties.isWhitespace)
-      }) {
-        let normalized = Self.bare(String(piece))
-        if normalized.unicodeScalars.count >= 2 {
-          collected.insert(normalized)
-        }
-      }
-    }
-    self.terms = collected
-  }
-
-  func contains(_ word: String) -> Bool {
-    terms.contains(Self.bare(word))
-  }
-
-  static func bare(_ word: String) -> String {
-    let lowered = word.lowercased().precomposedStringWithCanonicalMapping
-    let scalars = Array(lowered.unicodeScalars)
-    var start = 0
-    while start < scalars.count {
-      let ch = scalars[start]
-      if isWordScalar(ch) || ch == "$" || ch == "#" { break }
-      start += 1
-    }
-    var end = scalars.count
-    while end > start {
-      let ch = scalars[end - 1]
-      if isWordScalar(ch) || ch == "%" { break }
-      end -= 1
-    }
-    var view = String.UnicodeScalarView()
-    view.append(contentsOf: scalars[start..<end])
-    return String(view)
-  }
-
-  fileprivate static func isNumericScalar(_ scalar: Unicode.Scalar) -> Bool {
-    switch scalar.properties.generalCategory {
-    case .decimalNumber, .letterNumber, .otherNumber:
-      true
-    default:
-      false
-    }
-  }
-
-  fileprivate static func isWordScalar(_ scalar: Unicode.Scalar) -> Bool {
-    scalar.properties.isAlphabetic || isNumericScalar(scalar) || scalar == "_"
-  }
-}
-
 /// Permanent pure safety invariants (`src/dictation/cleanup/v2/safety.rs`).
-nonisolated enum CleanupV3Safety {
+enum CleanupV3Safety {
   private static let fullwidthPunct: Set<Unicode.Scalar> = [
     "。", "、", "，", "！", "？", "：", "；",
   ]
@@ -80,6 +23,15 @@ nonisolated enum CleanupV3Safety {
     "let's", "wait", "stop", "hey", "wow", "oh", "what", "why", "how",
   ]
 
+  private static func isNumericScalar(_ scalar: Unicode.Scalar) -> Bool {
+    switch scalar.properties.generalCategory {
+    case .decimalNumber, .letterNumber, .otherNumber:
+      true
+    default:
+      false
+    }
+  }
+
   static func surfaceLocked(_ word: String) -> Bool {
     let scalars = Array(word.unicodeScalars)
     if scalars.contains(where: CleanupV3Atoms.cjk)
@@ -89,7 +41,7 @@ nonisolated enum CleanupV3Safety {
     {
       return true
     }
-    let hasNumeric = scalars.contains(where: CleanupV3ProtectedTerms.isNumericScalar)
+    let hasNumeric = scalars.contains(where: isNumericScalar)
     if hasNumeric {
       let normalized = CleanupV3ITN.norm(word)
       let allAsciiDigits = normalized.unicodeScalars.allSatisfy {
@@ -107,7 +59,7 @@ nonisolated enum CleanupV3Safety {
     if word.contains(".") {
       let alnumParts = word.split(separator: ".", omittingEmptySubsequences: false).filter { part in
         part.unicodeScalars.contains {
-          $0.properties.isAlphabetic || CleanupV3ProtectedTerms.isNumericScalar($0)
+          $0.properties.isAlphabetic || isNumericScalar($0)
         }
       }
       if alnumParts.count > 1 {
@@ -119,13 +71,12 @@ nonisolated enum CleanupV3Safety {
 
   static func caseLocked(_ word: String) -> Bool {
     surfaceLocked(word)
-      || word.unicodeScalars.contains(where: CleanupV3ProtectedTerms.isNumericScalar)
+      || word.unicodeScalars.contains(where: isNumericScalar)
   }
 
-  private static func isProtected(_ word: String, terms: CleanupV3ProtectedTerms) -> Bool {
+  private static func isProtected(_ word: String) -> Bool {
     let bare = CleanupV3ITN.norm(word).replacingOccurrences(of: "\u{2019}", with: "'")
-    return terms.contains(word)
-      || caseLocked(word)
+    return caseLocked(word)
       || word.unicodeScalars.contains(where: CleanupV3Atoms.cjk)
       || word.contains("-")
       || negations.contains(bare)
@@ -148,14 +99,11 @@ nonisolated enum CleanupV3Safety {
     return quotativeRight.contains(right)
   }
 
-  @discardableResult
   static func enforce(
     words: [String],
     actions: inout [CleanupV3Action],
-    paired: [Bool],
-    terms: CleanupV3ProtectedTerms
-  ) -> Int {
-    var restored = 0
+    paired: [Bool]
+  ) {
     var start = 0
     while start < actions.count {
       guard actions[start].isDelete else {
@@ -166,7 +114,6 @@ nonisolated enum CleanupV3Safety {
       while end < actions.count && actions[end].isDelete {
         end += 1
       }
-      let len = end - start
 
       var repeatEnd: Int?
       for split in stride(from: end, through: start + 1, by: -1) {
@@ -196,23 +143,20 @@ nonisolated enum CleanupV3Safety {
           return true
         }
         let inRepeat = repeatEnd.map { i < $0 } ?? false
-        return !paired[i] && !inRepeat && isProtected(words[i], terms: terms)
+        return !paired[i] && !inRepeat && isProtected(words[i])
       }
       if veto {
         for index in start..<end {
           actions[index] = .keep
         }
-        restored += len
       }
       start = end
     }
 
     if !actions.isEmpty && actions.allSatisfy(\.isDelete) {
-      restored += actions.count
       for index in actions.indices {
         actions[index] = .keep
       }
     }
-    return restored
   }
 }

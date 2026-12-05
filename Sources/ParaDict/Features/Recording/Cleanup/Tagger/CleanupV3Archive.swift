@@ -8,7 +8,7 @@ import zlib
 /// Reads the central directory directly without shelling out or importing external dependencies.
 /// Rejects path traversal, entries outside `root`, symlinks, encrypted entries, multi-disk/zip64
 /// archives, declared-size mismatches, total-byte/entry-count bombs, overwrites, and CRC-32 errors.
-nonisolated enum CleanupV3Archive {
+enum CleanupV3Archive {
   static let localHeader: UInt32 = 0x0403_4b50
   static let centralHeader: UInt32 = 0x0201_4b50
   static let endOfCentral: UInt32 = 0x0605_4b50

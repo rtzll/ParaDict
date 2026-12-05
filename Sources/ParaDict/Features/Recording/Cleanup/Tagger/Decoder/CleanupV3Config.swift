@@ -3,12 +3,10 @@
 import Foundation
 
 /// ASR family policy for schema-3 decoding (`src/dictation/cleanup/v2/v3/config.rs`).
-nonisolated enum CleanupV3Asr: String, CaseIterable, Equatable, Sendable {
+enum CleanupV3Asr: String, CaseIterable, Equatable, Sendable {
   case qwen3
   case parakeet
   case apple
-
-  var name: String { rawValue }
 
   var punctuated: Bool {
     self != .parakeet
@@ -16,7 +14,7 @@ nonisolated enum CleanupV3Asr: String, CaseIterable, Equatable, Sendable {
 }
 
 /// Per-ASR decode thresholds (`v3::config::Decode`).
-nonisolated struct CleanupV3Decode: Equatable, Sendable, Decodable {
+struct CleanupV3Decode: Equatable, Sendable, Decodable {
   var keepBias: Double
   var minSpanProb: Double
   var minPunctEditProb: Double
@@ -95,7 +93,7 @@ nonisolated struct CleanupV3Decode: Equatable, Sendable, Decodable {
 }
 
 /// Surviving-pair punctuation readout weights `[9, 131]` + `bias[9]`.
-nonisolated struct CleanupV3PairReadout: Equatable, Sendable, Decodable {
+struct CleanupV3PairReadout: Equatable, Sendable, Decodable {
   var weight: [[Float]]
   var bias: [Float]
 
@@ -108,7 +106,7 @@ nonisolated struct CleanupV3PairReadout: Equatable, Sendable, Decodable {
 }
 
 /// Schema-3 `runtime.json` validation (`src/dictation/cleanup/v2/v3/config.rs`).
-nonisolated struct CleanupV3Config: Equatable, Sendable {
+struct CleanupV3Config: Equatable, Sendable {
   static let outputs = [
     "action_logits",
     "left_punct_proj",
@@ -187,10 +185,6 @@ nonisolated struct CleanupV3Config: Equatable, Sendable {
   var decode: CleanupV3Decode
   var decodeByAsr: [String: CleanupV3Decode]
 
-  static func parse(_ json: String) throws -> CleanupV3Config {
-    try parse(Data(json.utf8))
-  }
-
   static func parse(_ data: Data) throws -> CleanupV3Config {
     let raw: RawConfig
     do {
@@ -234,12 +228,12 @@ nonisolated struct CleanupV3Config: Equatable, Sendable {
   }
 
   func decode(for asr: CleanupV3Asr) -> CleanupV3Decode {
-    decodeByAsr[asr.name] ?? decode
+    decodeByAsr[asr.rawValue] ?? decode
   }
 }
 
 /// One atom's five schema-3 heads (`src/dictation/cleanup/v2/v3.rs::Logits`).
-nonisolated struct CleanupV3Logits: Equatable, Sendable {
+struct CleanupV3Logits: Equatable, Sendable {
   var action: [Float]
   var left: [Float]
   var right: [Float]

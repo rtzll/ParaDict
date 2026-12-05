@@ -3,7 +3,7 @@
 import Foundation
 
 /// Dotted, 24-hour military, and split-range clock formatting (`src/dictation/cleanup/v2/clock.rs`).
-nonisolated enum CleanupV3Clock {
+enum CleanupV3Clock {
   private static let clockDotRegex = try! NSRegularExpression(
     pattern: "^([(\"'\\[]*)(\\d{1,2})\\.([0-5]\\d)(am|pm)?([,.?!;:)\"'\\]]*)$",
     options: [.caseInsensitive]

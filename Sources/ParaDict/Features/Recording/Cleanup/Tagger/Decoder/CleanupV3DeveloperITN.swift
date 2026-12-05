@@ -3,7 +3,7 @@
 import Foundation
 
 /// Deterministic developer ITN for Cleanup v3 (`src/dictation/cleanup/v2/post/dev_itn.rs`).
-nonisolated enum CleanupV3DeveloperITN {
+enum CleanupV3DeveloperITN {
   private static let devFileExtensions: Set<String> = [
     "c", "cpp", "css", "env", "gguf", "go", "graphql", "h", "hpp", "html", "java", "js",
     "json", "jsonl", "jsx", "kt", "lock", "lua", "md", "mdx", "ndjson", "nix", "onnx",

@@ -3,7 +3,7 @@
 import Foundation
 
 /// Schema-3 structural decoder and delta-only renderer (`src/dictation/cleanup/v2/v3.rs` + `v3/render.rs`).
-nonisolated enum CleanupV3Decoder {
+enum CleanupV3Decoder {
   private static let closingWrappers: Set<Unicode.Scalar> = [
     "\"", "'", "\u{201d}", "\u{2019}", ")", "]", "}",
   ]
@@ -21,9 +21,8 @@ nonisolated enum CleanupV3Decoder {
     atoms: CleanupV3Atoms,
     logits: [CleanupV3Logits],
     config: CleanupV3Config,
-    asr: CleanupV3Asr,
-    protectedTerms: CleanupV3ProtectedTerms
-  ) throws -> (rendered: String, states: [Int], restored: Int) {
+    asr: CleanupV3Asr
+  ) throws -> String {
     guard atoms.items.count == logits.count else {
       throw CleanupV3Config.ConfigError.invalid("cleanup v3 atom count mismatch")
     }
@@ -35,22 +34,18 @@ nonisolated enum CleanupV3Decoder {
         emissions[index][2] = -.infinity
       }
     }
-    var states = CleanupV3CRF.actionCRF(config.actionCRF, keepBias: settings.keepBias)
+    let states = CleanupV3CRF.actionCRF(config.actionCRF, keepBias: settings.keepBias)
       .gated(emissions, floor: settings.minSpanProb)
     let spans = CleanupV3CRF.spanCRF().viterbi(logits.map(\.span))
     var actions = states.map(CleanupV3Action.fromState)
     let paired = states.map { $0 >= 11 }
     let words = atoms.items.map(\.core)
-    let restored = CleanupV3Safety.enforce(
+    CleanupV3Safety.enforce(
       words: words,
       actions: &actions,
-      paired: paired,
-      terms: protectedTerms
+      paired: paired
     )
-    for index in states.indices where !actions[index].isDelete {
-      states[index] = 0
-    }
-    let rendered = render(
+    return render(
       atoms: atoms,
       logits: logits,
       actions: actions,
@@ -59,7 +54,6 @@ nonisolated enum CleanupV3Decoder {
       decode: settings,
       asr: asr
     )
-    return (rendered, states, restored)
   }
 
   private static func winner(_ logits: [Float], floor: Double) -> Int {

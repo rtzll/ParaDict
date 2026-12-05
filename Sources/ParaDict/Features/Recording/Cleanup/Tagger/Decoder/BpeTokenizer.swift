@@ -8,7 +8,7 @@ import Foundation
 /// NFC normalization, leftmost-longest added-token extraction, GPT-2 regex pre-tokenization,
 /// byte-level symbol mapping, and lowest-rank-first BPE merges. Packs words into overlapping
 /// whole-word windows with optional ASR/style prefix tokens after `[CLS]`.
-nonisolated final class BpeTokenizer: Sendable {
+final class BpeTokenizer: Sendable {
   enum TokenizerError: Error, Equatable, LocalizedError {
     case unreadable(String)
     case unsupported(String)
@@ -144,10 +144,6 @@ nonisolated final class BpeTokenizer: Sendable {
     self.addedTokens = addedTokens
     self.clsID = clsID
     self.sepID = sepID
-  }
-
-  static func fromJSON(_ json: String) throws -> BpeTokenizer {
-    try fromJSON(Data(json.utf8))
   }
 
   static func fromJSON(_ data: Data) throws -> BpeTokenizer {

@@ -3,7 +3,7 @@
 import Foundation
 
 /// Post-CRF structural action class (`src/dictation/cleanup/v2/decode.rs::Action`).
-nonisolated enum CleanupV3Action: Equatable, Sendable {
+enum CleanupV3Action: Equatable, Sendable {
   case keep
   case deleteFiller
   case deleteOpener
@@ -26,7 +26,7 @@ nonisolated enum CleanupV3Action: Equatable, Sendable {
 }
 
 /// Schema-3 linear-chain CRF with exact span-level posterior gating (`src/dictation/cleanup/v2/crf.rs`).
-nonisolated struct CleanupV3CRF: Equatable, Sendable, Decodable {
+struct CleanupV3CRF: Equatable, Sendable, Decodable {
   static let actionNames = [
     "KEEP",
     "B_OPENER",
