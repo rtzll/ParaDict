@@ -5,21 +5,20 @@ import os.log
 
 typealias PasteboardSnapshot = [[String: Data]]
 
-protocol PasteboardAccess: AnyObject, Sendable {
+@MainActor
+protocol PasteboardAccess: AnyObject {
   var changeCount: Int { get }
   func snapshotContents() -> PasteboardSnapshot?
   @discardableResult func setString(_ text: String) -> Bool
   func restoreContents(_ snapshot: PasteboardSnapshot)
 }
 
-protocol PasteboardScheduler: Sendable {
-  func schedule(after delay: TimeInterval, _ operation: @escaping @Sendable () -> Void)
+@MainActor
+protocol PasteboardScheduler {
+  func schedule(after delay: TimeInterval, _ operation: @escaping @MainActor () -> Void)
 }
 
-/// Wraps `NSPasteboard`, which is not declared `Sendable` but is documented
-/// as safe to use from multiple threads. All mutations are serialized through
-/// the single shared pasteboard instance.
-private final class SystemPasteboardAccess: PasteboardAccess, @unchecked Sendable {
+private final class SystemPasteboardAccess: PasteboardAccess {
   private let pasteboard = NSPasteboard.general
 
   var changeCount: Int { pasteboard.changeCount }
@@ -67,21 +66,23 @@ private final class SystemPasteboardAccess: PasteboardAccess, @unchecked Sendabl
 }
 
 private struct DispatchPasteboardScheduler: PasteboardScheduler {
-  func schedule(after delay: TimeInterval, _ operation: @escaping @Sendable () -> Void) {
+  func schedule(after delay: TimeInterval, _ operation: @escaping @MainActor () -> Void) {
     DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: operation)
   }
 }
 
-final class PasteboardService: Sendable {
+@MainActor
+final class PasteboardService {
   private let logger = Logger(subsystem: Logger.subsystem, category: "PasteboardService")
   private let pasteboard: PasteboardAccess
   private let scheduler: PasteboardScheduler
-  private let pasteAction: (@Sendable () -> Void)?
+  private let pasteAction: (@MainActor () -> Void)?
+  private var pendingRestore: (contents: PasteboardSnapshot?, changeCount: Int)?
 
   init(
     pasteboard: PasteboardAccess = SystemPasteboardAccess(),
     scheduler: PasteboardScheduler = DispatchPasteboardScheduler(),
-    pasteAction: (@Sendable () -> Void)? = nil
+    pasteAction: (@MainActor () -> Void)? = nil
   ) {
     self.pasteboard = pasteboard
     self.scheduler = scheduler
@@ -94,90 +95,88 @@ final class PasteboardService: Sendable {
   }
 
   func copyAndPaste(_ text: String, latency: DictationLatency? = nil) {
-    logger.info("copyAndPaste called with \(text.count) characters")
-
-    let savedContents = pasteboard.snapshotContents()
-    latency?.mark(.clipboardSnapshotted)
     let changeCountBefore = pasteboard.changeCount
+    let savedContents = clipboardBeforePaste()
+    latency?.mark(.clipboardSnapshotted)
+
+    guard pasteboard.changeCount == changeCountBefore else {
+      logger.error("Clipboard changed while preparing to paste")
+      return
+    }
 
     guard copy(text) else {
       logger.error("Failed to copy text to clipboard")
+      if let savedContents, pasteboard.changeCount != changeCountBefore {
+        pasteboard.restoreContents(savedContents)
+      }
       return
     }
 
     let changeCountAfter = pasteboard.changeCount
-
-    if changeCountAfter > changeCountBefore {
-      logger.info("Copy succeeded, simulating paste...")
-
-      // 50ms: let the frontmost app's run loop process the clipboard change before pasting
-      scheduler.schedule(after: 0.05) { [weak self] in
-        guard let self else { return }
-        self.performPaste()
-        latency?.mark(.pasteDispatched)
-
-        // 300ms: wait for the target app to read the pasted content before restoring
-        self.scheduler.schedule(after: 0.3) { [weak self] in
-          self?.restorePasteboardContents(savedContents, expectedChangeCount: changeCountAfter)
-        }
-      }
-    } else {
+    guard changeCountAfter != changeCountBefore else {
       logger.error("Copy did not change clipboard")
+      return
+    }
+
+    pendingRestore = (savedContents, changeCountAfter)
+    if performPaste() {
+      latency?.mark(.pasteDispatched)
+    }
+
+    // The target app reads the clipboard asynchronously after receiving ⌘V.
+    scheduler.schedule(after: 0.3) { [weak self] in
+      self?.restorePasteboardContents(expectedChangeCount: changeCountAfter)
     }
   }
 
-  private func restorePasteboardContents(_ saved: PasteboardSnapshot?, expectedChangeCount: Int) {
-    guard let saved, !saved.isEmpty else {
-      return
+  private func clipboardBeforePaste() -> PasteboardSnapshot? {
+    if let pendingRestore, pendingRestore.changeCount == pasteboard.changeCount {
+      return pendingRestore.contents
     }
+    return pasteboard.snapshotContents()
+  }
+
+  private func restorePasteboardContents(expectedChangeCount: Int) {
+    guard let pendingRestore, pendingRestore.changeCount == expectedChangeCount else { return }
+    self.pendingRestore = nil
 
     guard pasteboard.changeCount == expectedChangeCount else {
       logger.info("Clipboard changed after paste, skipping restore")
       return
     }
 
-    pasteboard.restoreContents(saved)
+    guard let contents = pendingRestore.contents else { return }
+    pasteboard.restoreContents(contents)
     logger.info("Clipboard restored")
   }
 
-  private func performPaste() {
+  private func performPaste() -> Bool {
     if let pasteAction {
       pasteAction()
-    } else {
-      simulatePaste()
+      return true
     }
+    return simulatePaste()
   }
 
   // MARK: - Keystroke Simulation
 
-  private func simulatePaste() {
-    logger.info("Simulating Cmd+V paste...")
-
+  private func simulatePaste() -> Bool {
     let source = CGEventSource(stateID: .hidSystemState)
 
     guard
       let keyDown = CGEvent(
-        keyboardEventSource: source, virtualKey: CGKeyCode(kVK_ANSI_V), keyDown: true)
-    else {
-      logger.error("Failed to create keyDown event - check Accessibility permissions")
-      return
-    }
-    keyDown.flags = .maskCommand
-    keyDown.post(tap: .cghidEventTap)
-
-    // 10ms gap so the target app sees distinct keyDown/keyUp events
-    usleep(10000)
-
-    guard
+        keyboardEventSource: source, virtualKey: CGKeyCode(kVK_ANSI_V), keyDown: true),
       let keyUp = CGEvent(
         keyboardEventSource: source, virtualKey: CGKeyCode(kVK_ANSI_V), keyDown: false)
     else {
-      logger.error("Failed to create keyUp event")
-      return
+      logger.error("Failed to create paste keystroke")
+      return false
     }
+    keyDown.flags = .maskCommand
     keyUp.flags = .maskCommand
+    keyDown.post(tap: .cghidEventTap)
     keyUp.post(tap: .cghidEventTap)
 
-    logger.info("Paste keystroke sent")
+    return true
   }
 }

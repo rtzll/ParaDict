@@ -3,23 +3,23 @@ import Testing
 
 @testable import ParaDict
 
+@MainActor
 struct PasteboardServiceTests {
-  @Test func restoresSavedClipboardWhenNoExternalClipboardChangeOccurs() {
+  @Test func dispatchesPasteImmediatelyAndRestoresClipboardAfterward() {
     let pasteboard = FakePasteboard()
     pasteboard.seedString("old clipboard")
     let scheduler = TestPasteboardScheduler()
+    var pastedText: String?
     let service = PasteboardService(
       pasteboard: pasteboard,
       scheduler: scheduler,
-      pasteAction: {}
+      pasteAction: { pastedText = pasteboard.currentString }
     )
 
     service.copyAndPaste("dictated text")
 
-    #expect(scheduler.pendingCount == 1)
-    scheduler.runNext()
-    #expect(pasteboard.currentString == "dictated text")
-    #expect(scheduler.pendingCount == 1)
+    #expect(pastedText == "dictated text")
+    #expect(scheduler.delays == [0.3])
 
     scheduler.runNext()
 
@@ -38,15 +38,28 @@ struct PasteboardServiceTests {
 
     service.copyAndPaste("dictated text")
 
-    scheduler.runNext()
     pasteboard.simulateExternalCopy("external change")
     scheduler.runNext()
 
     #expect(pasteboard.currentString == "external change")
   }
+
+  @Test func consecutivePastesPreserveTheOriginalClipboard() {
+    let pasteboard = FakePasteboard()
+    pasteboard.seedString("old clipboard")
+    let scheduler = TestPasteboardScheduler()
+    let service = PasteboardService(pasteboard: pasteboard, scheduler: scheduler, pasteAction: {})
+
+    service.copyAndPaste("first dictation")
+    service.copyAndPaste("second dictation")
+    scheduler.runNext()
+    #expect(pasteboard.currentString == "second dictation")
+    scheduler.runNext()
+    #expect(pasteboard.currentString == "old clipboard")
+  }
 }
 
-private final class FakePasteboard: PasteboardAccess, @unchecked Sendable {
+private final class FakePasteboard: PasteboardAccess {
   private(set) var changeCount: Int = 0
   private var snapshot: PasteboardSnapshot?
 
@@ -91,14 +104,12 @@ private final class FakePasteboard: PasteboardAccess, @unchecked Sendable {
   }
 }
 
-private final class TestPasteboardScheduler: PasteboardScheduler, @unchecked Sendable {
-  private var operations: [@Sendable () -> Void] = []
+private final class TestPasteboardScheduler: PasteboardScheduler {
+  private var operations: [@MainActor () -> Void] = []
+  private(set) var delays: [TimeInterval] = []
 
-  var pendingCount: Int {
-    operations.count
-  }
-
-  func schedule(after delay: TimeInterval, _ operation: @escaping @Sendable () -> Void) {
+  func schedule(after delay: TimeInterval, _ operation: @escaping @MainActor () -> Void) {
+    delays.append(delay)
     operations.append(operation)
   }
 

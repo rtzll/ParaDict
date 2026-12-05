@@ -64,6 +64,7 @@ protocol RecordingHistoryWriting: AnyObject {
 
 /// Writes transcribed text to the system pasteboard and triggers a paste
 /// into the frontmost app. Default conformer: `PasteboardService`.
+@MainActor
 protocol PasteboardWriting: AnyObject {
   func copyAndPaste(_ text: String, latency: DictationLatency?)
 }
