@@ -65,13 +65,14 @@ struct MenuBarView: View {
           ShortcutSection()
           CleanupSection()
         }
-        .padding(.top, 12)
+        .padding(.horizontal, 16)
+        .padding(.top, 2)
+        .padding(.bottom, 10)
       } label: {
         Label("Settings", systemImage: "gearshape")
           .font(.callout.weight(.medium))
       }
-      .padding(.horizontal, 16)
-      .padding(.vertical, 10)
+      .disclosureGroupStyle(SettingsDisclosureStyle())
 
       Divider()
         .padding(.horizontal, 12)
@@ -96,5 +97,34 @@ struct MenuBarView: View {
   private enum Page {
     case controls
     case history
+  }
+}
+
+private struct SettingsDisclosureStyle: DisclosureGroupStyle {
+  func makeBody(configuration: Configuration) -> some View {
+    VStack(spacing: 0) {
+      Button {
+        configuration.isExpanded.toggle()
+      } label: {
+        HStack(spacing: 8) {
+          configuration.label
+          Spacer(minLength: 0)
+          Image(systemName: "chevron.right")
+            .font(.system(size: 10, weight: .semibold))
+            .foregroundStyle(.secondary)
+            .rotationEffect(.degrees(configuration.isExpanded ? 90 : 0))
+            .accessibilityHidden(true)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .contentShape(Rectangle())
+      }
+      .buttonStyle(.plain)
+      .accessibilityValue(configuration.isExpanded ? "Expanded" : "Collapsed")
+
+      if configuration.isExpanded {
+        configuration.content
+      }
+    }
   }
 }
