@@ -64,6 +64,11 @@ lint:
 test:
     swift test --disable-sandbox
 
+# Run tests alongside just dev using a separate build directory
+[group('build')]
+test-isolated:
+    swift test --disable-sandbox --scratch-path .build/isolated-tests
+
 # Run an opt-in smoke test against the pinned Cleanup Tagger model
 [group('build')]
 cleanup-smoke-test:
