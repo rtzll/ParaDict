@@ -219,12 +219,6 @@ final class RecordingController: Sendable {
     latestTranscript = nil
   }
 
-  func handleStreamingPreviewStartupFailure() {
-    resetStreamingPreview()
-    recorder.onAudioChunk = nil
-    presentFeedback(.init(.livePreviewUnavailable))
-  }
-
   private func resetTranscriptionPresentation() {
     recordingSession.finishProcessing()
     clearRecordingPresentation()

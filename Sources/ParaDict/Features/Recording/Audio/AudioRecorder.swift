@@ -50,11 +50,8 @@ final class AudioRecorder: Sendable {
   /// Updated ~10-12 Hz while recording; resets to 0 when not recording.
   var meterLevel: Double = 0
   var onRecordingInterrupted: ((String) -> Void)?
-  var onAudioChunk: ((Data) -> Void)? {
-    didSet {
-      capture?.onAudioChunk = onAudioChunk
-    }
-  }
+  // Sampled at capture start. CoreAudio reads its copy on the render thread.
+  var onAudioChunk: ((Data) -> Void)?
 
   private let hardwareQueue = DispatchQueue(
     label: "com.paradict.audio.hardware", qos: .userInitiated)
@@ -102,8 +99,9 @@ final class AudioRecorder: Sendable {
         try capture.startRecording(toOutputFile: url, deviceID: resolvedDevice.deviceID)
       }
     } catch {
-      _ = await runOnHardwareQueue {
+      await runOnHardwareQueue {
         capture.stopRecording()
+        capture.onAudioChunk = nil
       }
       throw error
     }
@@ -184,7 +182,9 @@ final class AudioRecorder: Sendable {
     transitionInFlight = true
     defer { transitionInFlight = false }
 
+    let capturingURL = recordingURL
     _ = await stopCaptureAndTimer()
+    guard state.isRecording, recordingURL == capturingURL else { return }
 
     if let url = recordingURL {
       try? FileManager.default.removeItem(at: url)
@@ -233,7 +233,11 @@ final class AudioRecorder: Sendable {
     durationTimer = nil
 
     guard let capture else { return nil }
-    return await runOnHardwareQueue { capture.stopRecording() }
+    return await runOnHardwareQueue {
+      let frameCount = capture.stopRecording()
+      capture.onAudioChunk = nil
+      return frameCount
+    }
   }
 
   private func runOnHardwareQueue<T: Sendable>(_ work: @escaping @Sendable () -> T) async -> T {

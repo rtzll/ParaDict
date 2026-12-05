@@ -107,27 +107,6 @@ struct RecordingControllerTests {
     #expect(toast.errors.isEmpty)
   }
 
-  @Test func streamingPreviewStartupFailureShowsExplicitFeedback() {
-    let toast = TestToastPresenter()
-    let controller = makeController(toast: toast)
-    controller.recorder.state = .recording
-    controller.setRecordingSessionStateForTesting(.recording)
-    controller.partialTranscript = "partial text"
-    controller.recorder.onAudioChunk = { _ in }
-
-    controller.handleStreamingPreviewStartupFailure()
-
-    #expect(controller.recorder.state == .recording)
-    #expect(controller.recordingSessionState == .recording)
-    #expect(controller.partialTranscript.isEmpty)
-    #expect(controller.recorder.onAudioChunk == nil)
-    #expect(controller.overlayStatus?.kind == .warning)
-    #expect(controller.overlayStatus?.title == "Live Preview Unavailable")
-    #expect(
-      controller.overlayStatus?.message == "Recording will continue without transcript preview.")
-    #expect(toast.messages.isEmpty)
-  }
-
   @Test func cancelRecordingShortcutShowsAttachedOverlayHintInsteadOfToast() {
     let toast = TestToastPresenter()
     let controller = makeController(toast: toast)
@@ -220,6 +199,33 @@ struct RecordingControllerTests {
     #expect(recordings.completedRecordings[0].id == "recording-123")
     #expect(recordings.completedRecordings[0].recording.fileSize == 8)
     #expect(recordings.completedRecordings[0].transcription?.text == "hello world")
+  }
+
+  @Test func failedPasteLeavesTranscriptReadyToCopy() async throws {
+    let transcription = TestTranscriptionProvider()
+    transcription.result = TranscriptionResult(
+      text: "Copy this transcript", segments: [], language: nil, duration: 0.1, model: "test")
+    let history = TestRecordingPersistence()
+    let pasteboard = TestPasteboardWriter()
+    pasteboard.delivery = .copyRequired(.clipboardWriteFailed)
+    let controller = RecordingController(
+      toast: TestToastPresenter(), transcriptionProvider: transcription, recordingHistory: history,
+      pasteboardWriter: pasteboard)
+    let audioURL = try makeAudioFile(named: "copy-recovery.wav", size: 8)
+    controller.recorder.state = .processing
+    controller.setRecordingSessionStateForTesting(.processing, recordingId: "copy-recovery")
+
+    await controller.transcribe(
+      CompletedRecordingCapture(
+        audioURL: audioURL, recordingId: "copy-recovery", duration: 2, sampleRate: 16_000,
+        inputDeviceName: "Test Mic"))
+
+    #expect(controller.overlayStatus?.title == "Transcript Ready")
+    #expect(controller.lastTranscript == "Copy this transcript")
+    #expect(history.completedRecordings.first?.transcription?.text == "Copy this transcript")
+    #expect(pasteboard.copiedTexts.isEmpty)
+    #expect(controller.copyLastTranscript())
+    #expect(pasteboard.copiedTexts == ["Copy this transcript"])
   }
 
   @Test func transcribeEmptyResultClearsStateAndShowsErrorWithoutPersisting() async throws {
