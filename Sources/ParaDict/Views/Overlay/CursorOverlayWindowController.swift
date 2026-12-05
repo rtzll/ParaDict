@@ -26,8 +26,6 @@ final class RecordingOverlayModel {
   var partialTranscript: String = ""
   var overlayStatus: OverlayStatus? = nil
   var overlayHint: OverlayHint? = nil
-  var isCursorMovingQuickly = false
-  var isPresented = false
   var tetherAnchor = CGPoint.zero
   var tetherEndpoint = CGPoint.zero
   var tetherStrength: CGFloat = 0
@@ -107,18 +105,7 @@ private struct OverlayHost: View {
         meterLevel: model.meterLevel,
         partialTranscript: model.partialTranscript,
         overlayStatus: model.overlayStatus,
-        overlayHint: model.overlayHint,
-        isCursorMovingQuickly: model.isCursorMovingQuickly
-      )
-      .scaleEffect(
-        accessibilityReduceMotion || model.isPresented ? 1 : 0.86,
-        anchor: .bottomLeading
-      )
-      .blur(radius: accessibilityReduceMotion || model.isPresented ? 0 : 7)
-      .opacity(model.isPresented ? 1 : 0)
-      .offset(
-        x: accessibilityReduceMotion || model.isPresented ? 0 : -12,
-        y: accessibilityReduceMotion || model.isPresented ? 0 : 14
+        overlayHint: model.overlayHint
       )
       .frame(
         width: OverlayCanvas.overlaySize.width,
@@ -133,11 +120,6 @@ private struct OverlayHost: View {
 
 @MainActor
 final class CursorOverlayWindowController: Sendable {
-  private struct CursorSample {
-    let location: NSPoint
-    let timestamp: TimeInterval
-  }
-
   private final class OverlayPanel: NSPanel {
     override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
@@ -148,18 +130,12 @@ final class CursorOverlayWindowController: Sendable {
   private let springResponse: TimeInterval = 0.22
   private let snapThreshold: CGFloat = 0.5
   private let snapVelocityThreshold: CGFloat = 4
-  private let quickCursorVelocity: CGFloat = 650
-  private let cursorSettleDelay: Duration = .milliseconds(320)
-  private let dismissalDelay: Duration = .milliseconds(180)
 
   private let model = RecordingOverlayModel()
   private var panel: OverlayPanel?
   private var globalMouseMonitor: Any?
   private var localMouseMonitor: Any?
   private var animationTimer: Timer?
-  private var cursorSettleTask: Task<Void, Never>?
-  private var visibilityTask: Task<Void, Never>?
-  private var lastCursorSample: CursorSample?
   private var lastAnimationTimestamp: TimeInterval?
   private var currentVelocity = CGVector.zero
   private var currentOrigin: NSPoint?
@@ -188,77 +164,21 @@ final class CursorOverlayWindowController: Sendable {
 
   func hide() {
     stopFollowingCursor()
-    visibilityTask?.cancel()
-    visibilityTask = nil
-
-    guard let panel, panel.isVisible else {
-      model.isPresented = false
-      currentOrigin = nil
-      return
-    }
-    guard model.isPresented else {
-      finishHiding()
-      return
-    }
-
-    withAnimation(dismissalAnimation) {
-      model.isPresented = false
-    }
-    visibilityTask = Task { @MainActor [weak self] in
-      try? await Task.sleep(for: self?.dismissalDelay ?? .milliseconds(180))
-      guard !Task.isCancelled else { return }
-      self?.finishHiding()
-    }
+    panel?.orderOut(nil)
+    currentOrigin = nil
   }
 
   private func show() {
-    if panel == nil {
-      createPanel()
-    }
-
+    if panel == nil { createPanel() }
     guard let panel else { return }
-    visibilityTask?.cancel()
-    visibilityTask = nil
     positionAtCursorIfNeeded()
-    if !panel.isVisible {
-      model.isPresented = false
-      panel.alphaValue = 1
-      panel.orderFrontRegardless()
-      visibilityTask = Task { @MainActor [weak self] in
-        await Task.yield()
-        guard let self, !Task.isCancelled, panel.isVisible else { return }
-        withAnimation(self.presentationAnimation) {
-          self.model.isPresented = true
-        }
-        self.visibilityTask = nil
-      }
-    } else if !model.isPresented {
-      withAnimation(presentationAnimation) {
-        model.isPresented = true
-      }
-    }
+    if !panel.isVisible { panel.orderFrontRegardless() }
 
-    startFollowingCursor()
-  }
-
-  private var presentationAnimation: Animation {
     if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
-      return .easeOut(duration: 0.12)
+      stopFollowingCursor()
+    } else {
+      startFollowingCursor()
     }
-    return .timingCurve(0.16, 1, 0.3, 1, duration: 0.24)
-  }
-
-  private var dismissalAnimation: Animation {
-    if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
-      return .easeIn(duration: 0.1)
-    }
-    return .timingCurve(0.7, 0, 0.84, 0, duration: 0.16)
-  }
-
-  private func finishHiding() {
-    panel?.orderOut(nil)
-    currentOrigin = nil
-    visibilityTask = nil
   }
 
   private func createPanel() {
@@ -269,6 +189,7 @@ final class CursorOverlayWindowController: Sendable {
       defer: false
     )
     panel.level = .statusBar
+    panel.animationBehavior = .none
     panel.isOpaque = false
     panel.backgroundColor = .clear
     panel.hasShadow = false
@@ -286,48 +207,17 @@ final class CursorOverlayWindowController: Sendable {
   }
 
   private func applyContent(_ snapshot: OverlaySnapshot) {
-    let changesStructure =
-      model.state != snapshot.state
-      || model.overlayStatus != snapshot.status
-      || model.overlayHint != snapshot.hint
-    let updateModel = {
-      self.model.state = snapshot.state
-      self.model.duration = snapshot.duration
-      self.model.meterLevel = snapshot.meterLevel
-      self.model.partialTranscript = snapshot.partialTranscript
-      self.model.overlayStatus = snapshot.status
-      self.model.overlayHint = snapshot.hint
-    }
-
-    if changesStructure,
-      panel?.isVisible == true,
-      !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-    {
-      withAnimation(.timingCurve(0.77, 0, 0.175, 1, duration: 0.2)) {
-        updateModel()
-      }
-    } else {
-      updateModel()
-    }
-
-    if !supportsAdaptiveCompactness(snapshot) {
-      cursorSettleTask?.cancel()
-      cursorSettleTask = nil
-      setAdaptiveCompactness(false, animated: false)
-    }
+    model.state = snapshot.state
+    model.duration = snapshot.duration
+    model.meterLevel = snapshot.meterLevel
+    model.partialTranscript = snapshot.partialTranscript
+    model.overlayStatus = snapshot.status
+    model.overlayHint = snapshot.hint
   }
 
   // MARK: - Cursor following
 
   private func startFollowingCursor() {
-    positionAtCursorIfNeeded()
-    if lastCursorSample == nil {
-      lastCursorSample = CursorSample(
-        location: NSEvent.mouseLocation,
-        timestamp: ProcessInfo.processInfo.systemUptime
-      )
-    }
-
     if globalMouseMonitor == nil {
       globalMouseMonitor = NSEvent.addGlobalMonitorForEvents(matching: .mouseMoved) {
         [weak self] _ in
@@ -358,22 +248,15 @@ final class CursorOverlayWindowController: Sendable {
     }
     animationTimer?.invalidate()
     animationTimer = nil
-    cursorSettleTask?.cancel()
-    cursorSettleTask = nil
-    lastCursorSample = nil
     lastAnimationTimestamp = nil
     currentVelocity = .zero
     setTetherHidden()
-    setAdaptiveCompactness(false, animated: false)
   }
 
   private func cursorDidMove() {
-    updateAdaptiveCompactness()
-
+    guard panel?.isVisible == true else { return }
     if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
-      animationTimer?.invalidate()
-      animationTimer = nil
-      positionAtCursor()
+      stopFollowingCursor()
     } else {
       ensureAnimating()
     }
@@ -438,47 +321,6 @@ final class CursorOverlayWindowController: Sendable {
     }
   }
 
-  private func updateAdaptiveCompactness() {
-    let timestamp = ProcessInfo.processInfo.systemUptime
-    let location = NSEvent.mouseLocation
-
-    if let lastCursorSample {
-      let elapsed = max(timestamp - lastCursorSample.timestamp, 1.0 / 1_000.0)
-      let velocity = distance(from: lastCursorSample.location, to: location) / elapsed
-      if velocity >= quickCursorVelocity, supportsAdaptiveCompactness {
-        setAdaptiveCompactness(true)
-      }
-    }
-    lastCursorSample = CursorSample(location: location, timestamp: timestamp)
-
-    guard model.isCursorMovingQuickly else { return }
-    cursorSettleTask?.cancel()
-    cursorSettleTask = Task { @MainActor [weak self] in
-      try? await Task.sleep(for: self?.cursorSettleDelay ?? .milliseconds(320))
-      guard !Task.isCancelled else { return }
-      self?.setAdaptiveCompactness(false)
-      self?.cursorSettleTask = nil
-    }
-  }
-
-  private func setAdaptiveCompactness(_ isCompact: Bool, animated: Bool = true) {
-    guard model.isCursorMovingQuickly != isCompact else { return }
-    guard animated else {
-      model.isCursorMovingQuickly = isCompact
-      return
-    }
-
-    let animation: Animation =
-      if isCompact {
-        .timingCurve(0.23, 1, 0.32, 1, duration: 0.14)
-      } else {
-        .timingCurve(0.65, 0, 0.35, 1, duration: 0.24)
-      }
-    withAnimation(animation) {
-      model.isCursorMovingQuickly = isCompact
-    }
-  }
-
   private func positionAtCursorIfNeeded() {
     guard currentOrigin == nil else { return }
     positionAtCursor()
@@ -491,34 +333,6 @@ final class CursorOverlayWindowController: Sendable {
     lastAnimationTimestamp = nil
     panel?.setFrameOrigin(origin)
     setTetherHidden()
-  }
-
-  private var supportsAdaptiveCompactness: Bool {
-    guard
-      !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
-      model.overlayStatus == nil,
-      model.overlayHint == nil
-    else { return false }
-    switch model.state {
-    case .recording, .processing:
-      return true
-    case .idle, .error:
-      return false
-    }
-  }
-
-  private func supportsAdaptiveCompactness(_ snapshot: OverlaySnapshot) -> Bool {
-    guard
-      !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
-      snapshot.status == nil,
-      snapshot.hint == nil
-    else { return false }
-    switch snapshot.state {
-    case .recording, .processing:
-      return true
-    case .idle, .error:
-      return false
-    }
   }
 
   private func distance(from start: NSPoint, to end: NSPoint) -> CGFloat {
@@ -587,7 +401,10 @@ final class CursorOverlayWindowController: Sendable {
 
   private func targetOriginForCursor() -> NSPoint {
     let mouseLocation = NSEvent.mouseLocation
-    let screen = screen(containing: mouseLocation) ?? NSScreen.main ?? NSScreen.screens[0]
+    guard let screen = screen(containing: mouseLocation) ?? NSScreen.main ?? NSScreen.screens.first
+    else {
+      return currentOrigin ?? .zero
+    }
     let overlayOrigin = OverlayPlacement.initialOrigin(
       cursor: mouseLocation,
       size: NSSize(

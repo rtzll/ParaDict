@@ -1,47 +1,27 @@
 import SwiftUI
 
 struct RecordingOverlayView: View {
-  @Environment(\.accessibilityReduceMotion) private var accessibilityReduceMotion
   @Environment(\.accessibilityReduceTransparency) private var accessibilityReduceTransparency
-  @Namespace private var continuityNamespace
   let state: RecordingState
   let duration: TimeInterval
   let meterLevel: Double
   let partialTranscript: String
   let overlayStatus: OverlayStatus?
   let overlayHint: OverlayHint?
-  let isCursorMovingQuickly: Bool
 
-  static let compactSize = CGSize(width: 210, height: 64)
   static let expandedSize = CGSize(width: 340, height: 124)
-  /// Wide-but-short layout for status messages (e.g. cancellation toast).
-  /// Matches the recording panel's width so the transition is a vertical
-  /// collapse rather than a shrink.
-  static let statusSize = CGSize(width: 340, height: 64)
-
   private let cornerRadius: CGFloat = 20
 
   var body: some View {
     content
       .padding(.horizontal, 14)
       .padding(.vertical, 12)
-      .frame(width: width, height: height)
+      .frame(width: Self.expandedSize.width, height: Self.expandedSize.height)
       .background(overlayBackground)
       .overlay(
         overlayShape
           .strokeBorder(borderColor, lineWidth: 1)
       )
-      .overlay(alignment: .bottom) {
-        if let overlayHint, overlayStatus == nil {
-          overlayHintView(message: overlayHint.message)
-            .padding(.bottom, 8)
-            .transition(
-              accessibilityReduceMotion
-                ? .opacity
-                : .opacity.combined(with: .scale(scale: 0.96))
-            )
-        }
-      }
       .clipShape(overlayShape)
       .colorScheme(.dark)
   }
@@ -50,16 +30,10 @@ struct RecordingOverlayView: View {
   private var content: some View {
     if overlayStatus != nil {
       statusLayout
-        .transition(stateContentTransition)
     } else if usesCursorCompanionLayout {
       cursorCompanionLayout
-        .transition(stateContentTransition)
-    } else if usesExpandedLayout {
-      transcriptFocusedLayout
-        .transition(stateContentTransition)
     } else {
       compactLayout
-        .transition(stateContentTransition)
     }
   }
 
@@ -68,7 +42,6 @@ struct RecordingOverlayView: View {
     if let overlayStatus {
       HStack(alignment: .center, spacing: 10) {
         statusBadge(for: overlayStatus.kind, size: 24)
-          .matchedGeometryEffect(id: "status-badge", in: continuityNamespace)
           .accessibilityHidden(true)
 
         VStack(alignment: .leading, spacing: 2) {
@@ -76,13 +49,12 @@ struct RecordingOverlayView: View {
             .font(.callout.weight(.semibold))
             .foregroundStyle(.primary)
             .lineLimit(1)
-            .matchedGeometryEffect(id: "status-title", in: continuityNamespace)
 
           if let message = overlayStatus.message, !message.isEmpty {
             Text(message)
               .font(.caption)
               .foregroundStyle(.secondary)
-              .lineLimit(1)
+              .lineLimit(3)
           }
         }
 
@@ -119,38 +91,30 @@ struct RecordingOverlayView: View {
   }
 
   private var cursorCompanionLayout: some View {
-    VStack(alignment: .leading, spacing: usesExpandedLayout ? 10 : 0) {
-      if usesExpandedLayout {
-        transcriptSection
-          .transition(transcriptTransition)
-      }
-
-      activeHeader
-    }
-  }
-
-  private var transcriptFocusedLayout: some View {
     VStack(alignment: .leading, spacing: 10) {
-      activeHeader
-
       transcriptSection
+      activeHeader
     }
   }
 
   private var activeHeader: some View {
     HStack(alignment: .center, spacing: 8) {
       headerStatusBadge
-        .matchedGeometryEffect(id: "status-badge", in: continuityNamespace)
         .accessibilityHidden(true)
 
       Text(title)
         .font(.caption.weight(.semibold))
         .foregroundStyle(.secondary)
-        .matchedGeometryEffect(id: "status-title", in: continuityNamespace)
 
       Spacer(minLength: 8)
 
-      headerTrailingContent
+      if let overlayHint {
+        Text(overlayHint.message)
+          .font(.caption2.weight(.semibold))
+          .foregroundStyle(.secondary)
+      } else {
+        headerTrailingContent
+      }
     }
   }
 
@@ -226,17 +190,6 @@ struct RecordingOverlayView: View {
     overlayStatus == nil ? .monospaced : .default
   }
 
-  private var usesExpandedLayout: Bool {
-    guard overlayStatus == nil else { return false }
-
-    switch state {
-    case .recording, .processing:
-      return !isCursorMovingQuickly || overlayHint != nil
-    case .idle, .error:
-      return hasTranscript
-    }
-  }
-
   private var hasTranscript: Bool {
     !displayTranscript.isEmpty
   }
@@ -249,37 +202,6 @@ struct RecordingOverlayView: View {
     case .idle, .error:
       return false
     }
-  }
-
-  private var transcriptTransition: AnyTransition {
-    if accessibilityReduceMotion {
-      return .opacity
-    }
-    return .opacity.combined(
-      with: .scale(scale: 0.98, anchor: .bottomLeading)
-    )
-  }
-
-  private var stateContentTransition: AnyTransition {
-    if accessibilityReduceMotion {
-      return .opacity
-    }
-    return .modifier(
-      active: OverlayStateTransitionModifier(opacity: 0, blurRadius: 2, scale: 0.98),
-      identity: OverlayStateTransitionModifier(opacity: 1, blurRadius: 0, scale: 1)
-    )
-  }
-
-  private var width: CGFloat {
-    if usesExpandedLayout { return Self.expandedSize.width }
-    if overlayStatus != nil { return Self.statusSize.width }
-    return Self.compactSize.width
-  }
-
-  private var height: CGFloat {
-    if usesExpandedLayout { return Self.expandedSize.height }
-    if overlayStatus != nil { return Self.statusSize.height }
-    return Self.compactSize.height
   }
 
   private var overlayShape: RoundedRectangle {
@@ -410,23 +332,6 @@ struct RecordingOverlayView: View {
     }
   }
 
-  private func overlayHintView(message: String) -> some View {
-    Text(message)
-      .font(.caption2.weight(.semibold))
-      .foregroundStyle(.white.opacity(0.92))
-      .padding(.horizontal, 10)
-      .padding(.vertical, 6)
-      .background(
-        Capsule(style: .continuous)
-          .fill(Color.black.opacity(0.72))
-      )
-      .overlay(
-        Capsule(style: .continuous)
-          .stroke(Color.white.opacity(0.08), lineWidth: 1)
-      )
-      .allowsHitTesting(false)
-  }
-
   @ViewBuilder
   private func statusBadge(
     for kind: OverlayStatusKind,
@@ -473,7 +378,6 @@ struct RecordingOverlayView: View {
         Image(systemName: "checkmark")
           .font(.system(size: max(9, size * 0.38), weight: .bold))
           .foregroundStyle(.green)
-          .transition(.opacity.combined(with: .scale(scale: 0.72)))
       }
     case (.info, _):
       ZStack {
@@ -498,19 +402,6 @@ struct RecordingOverlayView: View {
         .scaleEffect(size < 24 ? 0.7 : 0.85)
         .tint(.orange)
     }
-  }
-}
-
-private struct OverlayStateTransitionModifier: ViewModifier {
-  let opacity: Double
-  let blurRadius: CGFloat
-  let scale: CGFloat
-
-  func body(content: Content) -> some View {
-    content
-      .opacity(opacity)
-      .blur(radius: blurRadius)
-      .scaleEffect(scale, anchor: .bottomLeading)
   }
 }
 
