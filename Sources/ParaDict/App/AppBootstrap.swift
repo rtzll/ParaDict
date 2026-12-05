@@ -34,7 +34,7 @@ final class AppBootstrap {
 
     permissions.refresh()
 
-    if !permissions.microphoneGranted {
+    if permissions.microphoneNeedsPrompt {
       await permissions.requestMicrophone()
     }
 
@@ -45,6 +45,8 @@ final class AppBootstrap {
       hotkeyRouter.start()
     } else {
       permissions.openAccessibilitySettings()
+    }
+    if !permissions.allGranted {
       permissions.startPolling()
     }
   }

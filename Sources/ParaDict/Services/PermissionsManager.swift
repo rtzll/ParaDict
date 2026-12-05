@@ -6,8 +6,10 @@ import Observation
 @Observable
 @MainActor
 final class PermissionsManager: Sendable {
-  private(set) var microphoneGranted = false
+  private var microphoneAuthorization: AVAuthorizationStatus = .notDetermined
   private(set) var accessibilityGranted = false
+  var microphoneGranted: Bool { microphoneAuthorization == .authorized }
+  var microphoneNeedsPrompt: Bool { microphoneAuthorization == .notDetermined }
 
   var onAllGranted: (() -> Void)?
 
@@ -20,15 +22,14 @@ final class PermissionsManager: Sendable {
   }
 
   func refresh() {
-    microphoneGranted = AVCaptureDevice.authorizationStatus(for: .audio) == .authorized
+    microphoneAuthorization = AVCaptureDevice.authorizationStatus(for: .audio)
     // CGEventTap with .defaultTap (active tap) needs Accessibility. Input
     // Monitoring only lists apps that request passive listen-event access.
     accessibilityGranted = AXIsProcessTrusted()
 
-    if allGranted && !wasAllGranted {
-      wasAllGranted = true
-      onAllGranted?()
-    }
+    let newlyGranted = allGranted && !wasAllGranted
+    wasAllGranted = allGranted
+    if newlyGranted { onAllGranted?() }
   }
 
   var allGranted: Bool {
@@ -38,11 +39,13 @@ final class PermissionsManager: Sendable {
   // MARK: - Requests
 
   func requestMicrophone() async {
-    if AVCaptureDevice.authorizationStatus(for: .audio) == .notDetermined {
-      let granted = await AVCaptureDevice.requestAccess(for: .audio)
-      microphoneGranted = granted
-    } else {
+    refresh()
+    if microphoneNeedsPrompt {
+      _ = await AVCaptureDevice.requestAccess(for: .audio)
+      refresh()
+    } else if !microphoneGranted {
       openMicrophoneSettings()
+      startPolling()
     }
   }
 

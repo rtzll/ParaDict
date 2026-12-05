@@ -19,6 +19,7 @@ struct MenuBarView: View {
     }
     .frame(width: 340)
     .environment(viewModel)
+    .onAppear { viewModel.refreshPermissions() }
     .onDisappear {
       page = .controls
       copyStatus = nil

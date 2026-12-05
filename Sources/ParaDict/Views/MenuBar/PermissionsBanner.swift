@@ -17,11 +17,13 @@ struct PermissionsBanner: View {
       }
 
       if !viewModel.snapshot.microphoneGranted {
+        let needsPrompt = viewModel.snapshot.microphoneNeedsPrompt
         PermissionRow(
           icon: "mic.slash",
           label: "Microphone",
-          detail: "Lets ParaDict transcribe speech locally",
-          actionTitle: "Allow"
+          detail: needsPrompt
+            ? "Lets ParaDict transcribe speech locally" : "Enable ParaDict in Microphone settings",
+          actionTitle: needsPrompt ? "Allow" : "Open Microphone Settings"
         ) {
           Task { await viewModel.requestMicrophone() }
         }

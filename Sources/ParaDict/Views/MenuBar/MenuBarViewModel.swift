@@ -8,6 +8,7 @@ struct MenuBarSnapshot: Sendable {
   let allPermissionsGranted: Bool
   let accessibilityGranted: Bool
   let microphoneGranted: Bool
+  let microphoneNeedsPrompt: Bool
   let inputMode: MicInputMode
   let selectedDeviceUID: String?
   let systemDefaultDeviceName: String
@@ -65,6 +66,7 @@ final class MenuBarViewModel: Sendable {
       allPermissionsGranted: permissions.allGranted,
       accessibilityGranted: permissions.accessibilityGranted,
       microphoneGranted: permissions.microphoneGranted,
+      microphoneNeedsPrompt: permissions.microphoneNeedsPrompt,
       inputMode: audioDevice.inputMode,
       selectedDeviceUID: audioDevice.selectedDeviceUID,
       systemDefaultDeviceName: audioDevice.systemDefaultDeviceName,
@@ -119,6 +121,8 @@ final class MenuBarViewModel: Sendable {
   func requestMicrophone() async {
     await permissions.requestMicrophone()
   }
+
+  func refreshPermissions() { permissions.refresh() }
 
   func openAccessibilitySettings() {
     permissions.openAccessibilitySettings()
