@@ -17,7 +17,7 @@ dev: kill package
     #!/usr/bin/env bash
     set -euo pipefail
     rm -rf "{{install_path}}"
-    cp -R build/{{app_name}}.app "{{install_path}}"
+    /bin/cp -R -c build/{{app_name}}.app "{{install_path}}"
     # Sign embedded frameworks
     for fw in "{{install_path}}"/Contents/Frameworks/*.framework; do
         [ -d "$fw" ] && codesign --force --sign "{{dev_signing_id}}" "$fw"
