@@ -76,114 +76,77 @@ struct HistoryView: View {
 }
 
 private struct HistoryRow: View {
-  @Environment(MenuBarViewModel.self) private var viewModel
-  @Environment(\.accessibilityReduceMotion) private var accessibilityReduceMotion
   let recording: Recording
-  @State private var copied = false
-  @State private var isHovering = false
 
   var body: some View {
-    Group {
-      if let text = recording.transcription?.text {
-        Button {
-          viewModel.copyRecordingText(text)
-          copied = true
-          AccessibilityNotification.Announcement("Transcript copied").post()
-          DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
-            copied = false
-          }
-        } label: {
-          rowContent
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(primaryText)
-        .accessibilityValue(copied ? "Copied" : formatDate(recording.createdAt))
-        .accessibilityHint("Copy transcript")
-      } else {
-        rowContent
-      }
-    }
-    .animation(.easeInOut(duration: 0.12), value: isHovering)
-    .animation(
-      accessibilityReduceMotion
-        ? .easeOut(duration: 0.15)
-        : .spring(response: 0.25, dampingFraction: 0.85),
-      value: copied
-    )
-    .onHover { hovering in
-      withAnimation(.easeInOut(duration: 0.12)) {
-        isHovering = hovering
-      }
-    }
-  }
-
-  private var rowContent: some View {
     HStack(spacing: 8) {
       VStack(alignment: .leading, spacing: 3) {
-        Text(primaryText)
+        Text(recording.transcription?.text ?? "No transcription")
           .font(.body)
           .lineLimit(2)
-          .foregroundColor(recording.transcription != nil ? .primary : .secondary)
+          .foregroundStyle(recording.transcription == nil ? .secondary : .primary)
 
-        HStack(spacing: 4) {
-          Text(formatDate(recording.createdAt))
-            .font(.caption)
-            .foregroundColor(.secondary)
-
-          if recording.transcription != nil {
-            Text("·")
-              .font(.caption)
-              .foregroundColor(.secondary)
-            Text(recording.configuration.voiceModel)
-              .font(.caption)
-              .foregroundColor(.secondary)
-          }
-        }
+        Text(recording.createdAt.formatted(.dateTime.month(.abbreviated).day().hour().minute()))
+          .font(.caption)
+          .foregroundStyle(.secondary)
       }
 
       Spacer(minLength: 12)
 
-      if recording.transcription != nil {
-        if copied {
-          Image(systemName: "checkmark.circle.fill")
-            .foregroundColor(.green)
-            .font(.system(size: 15))
-            .transition(
-              accessibilityReduceMotion ? .opacity : .scale.combined(with: .opacity)
-            )
-            .accessibilityHidden(true)
-        } else if isHovering {
-          Image(systemName: "doc.on.doc")
-            .font(.system(size: 12))
-            .foregroundColor(.secondary)
-            .transition(
-              accessibilityReduceMotion
-                ? .opacity
-                : .opacity.combined(with: .scale(scale: 0.8))
-            )
-            .accessibilityHidden(true)
-        }
+      if let text = recording.transcription?.text {
+        TranscriptCopyButton(text: text)
       }
     }
     .padding(.horizontal, 10)
     .padding(.vertical, 8)
-    .background(
-      RoundedRectangle(cornerRadius: 10)
-        .fill(isHovering ? Color.primary.opacity(0.06) : Color.clear)
-    )
-    .contentShape(Rectangle())
+  }
+}
+
+private struct TranscriptCopyButton: View {
+  private struct Feedback {
+    let id = UUID()
+    let succeeded: Bool
   }
 
-  private var primaryText: String {
-    if let text = recording.transcription?.text {
-      return text
+  @Environment(MenuBarViewModel.self) private var viewModel
+  @State private var feedback: Feedback?
+  let text: String
+
+  var body: some View {
+    Button {
+      let succeeded = viewModel.copyRecordingText(text)
+      feedback = Feedback(succeeded: succeeded)
+      if succeeded { AccessibilityNotification.Announcement("Transcript copied").post() }
+    } label: {
+      Group {
+        if let feedback {
+          Image(systemName: feedback.succeeded ? "checkmark" : "exclamationmark.triangle")
+            .foregroundStyle(feedback.succeeded ? Color.green : Color.orange)
+        } else {
+          Text("Copy")
+        }
+      }
+      .font(.caption.weight(.medium))
+      .frame(width: 44, height: 22)
     }
-    return "No transcription"
+    .buttonStyle(.borderless)
+    .accessibilityLabel("Copy transcript")
+    .accessibilityValue(accessibilityValue)
+    .help(accessibilityValue.isEmpty ? "Copy Transcript" : accessibilityValue)
+    .task(id: feedback?.id) { [id = feedback?.id] in
+      guard let id else { return }
+      do {
+        try await Task.sleep(for: .milliseconds(1500))
+        guard feedback?.id == id else { return }
+        feedback = nil
+      } catch {
+        // A newer copy or a dismissed row cancels this timer.
+      }
+    }
   }
 
-  private func formatDate(_ date: Date) -> String {
-    let formatter = RelativeDateTimeFormatter()
-    formatter.unitsStyle = .abbreviated
-    return formatter.localizedString(for: date, relativeTo: Date())
+  private var accessibilityValue: String {
+    guard let feedback else { return "" }
+    return feedback.succeeded ? "Copied" : "Copy failed"
   }
 }

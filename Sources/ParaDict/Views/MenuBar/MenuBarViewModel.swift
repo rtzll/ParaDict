@@ -128,7 +128,7 @@ final class MenuBarViewModel: Sendable {
     permissions.openAccessibilitySettings()
   }
 
-  func copyRecordingText(_ text: String) {
+  func copyRecordingText(_ text: String) -> Bool {
     pasteboard.copy(text)
   }
 
