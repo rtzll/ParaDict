@@ -40,6 +40,7 @@ struct TranscriptChunker {
     var current = ""
 
     for sentence in sentences {
+      guard !Task.isCancelled else { return [] }
       if await tokenCount(sentence) > maximumTokens {
         if !current.isEmpty {
           result.append(current)
@@ -49,7 +50,12 @@ struct TranscriptChunker {
         continue
       }
 
-      let candidate = current.isEmpty ? sentence : "\(current) \(sentence)"
+      if current.isEmpty {
+        current = sentence
+        continue
+      }
+
+      let candidate = "\(current) \(sentence)"
       if await tokenCount(candidate) <= maximumTokens {
         current = candidate
       } else {
@@ -87,6 +93,7 @@ struct TranscriptChunker {
     var current = ""
 
     for word in words {
+      guard !Task.isCancelled else { return [] }
       let candidate = current.isEmpty ? word : "\(current) \(word)"
       let candidateFits: Bool
       if current.isEmpty {
@@ -132,8 +139,11 @@ final class S1MiniCleanupService: TranscriptCleanupProviding, Sendable {
   private static let modelID = "mlx-community/S1-mini-MLX-4bit"
   private static let modelRevision = "5cbd7aec3401144f88a331d385c40b65fd2548eb"
   private static let enabledKey = "TranscriptCleanupEnabled"
+  private static let fastPasteKey = "TranscriptCleanupFastPaste"
+  private static let fastPasteBudget: Duration = .milliseconds(200)
   private static let maximumInputTokens = 900
   private(set) var isEnabled: Bool
+  private(set) var prefersFastPaste: Bool
   private(set) var state: ModelState = .idle
 
   @ObservationIgnored private var container: ModelContainer?
@@ -156,6 +166,7 @@ final class S1MiniCleanupService: TranscriptCleanupProviding, Sendable {
     self.defaults = defaults
     self.modelLoader = modelLoader
     isEnabled = enabled ?? defaults.bool(forKey: Self.enabledKey)
+    prefersFastPaste = defaults.bool(forKey: Self.fastPasteKey)
     if isEnabled {
       prepare()
     }
@@ -164,8 +175,14 @@ final class S1MiniCleanupService: TranscriptCleanupProviding, Sendable {
   var menuPresentation: CleanupMenuPresentation {
     CleanupMenuPresentation(
       isEnabled: isEnabled,
+      prefersFastPaste: prefersFastPaste,
       status: CleanupStatusPresentation(state: state)
     )
+  }
+
+  func setPrefersFastPaste(_ enabled: Bool) {
+    prefersFastPaste = enabled
+    defaults.set(enabled, forKey: Self.fastPasteKey)
   }
 
   func setEnabled(_ enabled: Bool) {
@@ -208,6 +225,9 @@ final class S1MiniCleanupService: TranscriptCleanupProviding, Sendable {
           self.loadGeneration == generation,
           self.isEnabled
         else { return }
+        // Loading weights and running the first Metal inference have separate costs.
+        _ = try? await Self.generate("Hello.", container: container, maximumTokens: 1)
+        guard !Task.isCancelled, self.loadGeneration == generation, self.isEnabled else { return }
         self.container = container
         self.state = .ready
       } catch {
@@ -224,20 +244,65 @@ final class S1MiniCleanupService: TranscriptCleanupProviding, Sendable {
 
   func cleanup(_ text: String) async -> TranscriptCleanupResult {
     guard isEnabled, case .ready = state, let container else { return .unavailable }
+    if prefersFastPaste {
+      return await Self.cleanup(within: Self.fastPasteBudget) {
+        await self.cleanup(text, container: container)
+      }
+    }
+    return await cleanup(text, container: container)
+  }
+
+  /// The deadline can win while MLX is still finishing a cancelled GPU command.
+  static func cleanup(
+    within budget: Duration,
+    operation: @escaping @MainActor () async -> TranscriptCleanupResult
+  ) async -> TranscriptCleanupResult {
+    let deadline = ContinuousClock.now.advanced(by: budget)
+    let (results, continuation) = AsyncStream.makeStream(
+      of: TranscriptCleanupResult.self, bufferingPolicy: .bufferingOldest(1))
+    let cleanupTask = Task {
+      let result = await operation()
+      continuation.yield(ContinuousClock.now < deadline ? result : .unavailable)
+    }
+    let deadlineTask = Task {
+      do {
+        try await ContinuousClock().sleep(until: deadline)
+        continuation.yield(.unavailable)
+      } catch {
+        // Cleanup already returned or the caller was cancelled.
+      }
+    }
+    defer {
+      continuation.finish()
+      cleanupTask.cancel()
+      deadlineTask.cancel()
+    }
+    var iterator = results.makeAsyncIterator()
+    return await iterator.next() ?? .unavailable
+  }
+
+  private func cleanup(_ text: String, container: ModelContainer) async -> TranscriptCleanupResult {
     guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
       return .cleaned("")
+    }
+
+    let inputTokens = await container.encode(text).count
+    guard !Task.isCancelled else { return .unavailable }
+    if inputTokens <= Self.maximumInputTokens {
+      return await respond(text, inputTokens: inputTokens, container: container)
     }
 
     let chunker = TranscriptChunker(maximumTokens: Self.maximumInputTokens)
     let chunks = await chunker.chunks(for: text) { chunk in
       await container.encode(chunk).count
     }
-    guard !chunks.isEmpty else { return .cleaned("") }
+    guard !Task.isCancelled else { return .unavailable }
 
     var cleanedChunks: [String] = []
     for chunk in chunks {
-      guard isEnabled else { return .unavailable }
-      switch await respond(chunk, container: container) {
+      guard !Task.isCancelled, isEnabled else { return .unavailable }
+      let inputTokens = await container.encode(chunk).count
+      switch await respond(chunk, inputTokens: inputTokens, container: container) {
       case .cleaned(let cleaned):
         if !cleaned.isEmpty {
           cleanedChunks.append(cleaned)
@@ -246,7 +311,7 @@ final class S1MiniCleanupService: TranscriptCleanupProviding, Sendable {
         return .unavailable
       }
     }
-    guard isEnabled else { return .unavailable }
+    guard !Task.isCancelled, isEnabled else { return .unavailable }
     return .cleaned(cleanedChunks.joined(separator: " "))
   }
 
@@ -256,32 +321,43 @@ final class S1MiniCleanupService: TranscriptCleanupProviding, Sendable {
 
   private func respond(
     _ text: String,
+    inputTokens: Int,
     container: ModelContainer
   ) async -> TranscriptCleanupResult {
-    let inputTokens = await container.encode(text).count
+    guard !Task.isCancelled, isEnabled else { return .unavailable }
     let outputTokens = Self.outputTokenBudget(forInputTokens: inputTokens)
+    do {
+      let cleaned = try await Self.generate(text, container: container, maximumTokens: outputTokens)
+        .trimmingCharacters(in: .whitespacesAndNewlines)
+      guard !Task.isCancelled, isEnabled else { return .unavailable }
+      return .cleaned(cleaned)
+    } catch {
+      if !Task.isCancelled {
+        cleanupLog.error("S1-mini cleanup failed: \(error.localizedDescription)")
+      }
+      return .unavailable
+    }
+  }
+
+  nonisolated private static func generate(
+    _ text: String, container: ModelContainer, maximumTokens: Int
+  ) async throws -> String {
     let session = ChatSession(
       container,
       instructions: S1MiniPrompt.systemMessage,
-      generateParameters: GenerateParameters(maxTokens: outputTokens, temperature: 0),
+      generateParameters: GenerateParameters(maxTokens: maximumTokens, temperature: 0),
       additionalContext: [
         "enable_thinking": S1MiniPrompt.additionalContext.enableThinking
       ]
     )
+    return try await session.respond(to: S1MiniPrompt.userMessage(for: text))
 
-    do {
-      let cleaned = try await session.respond(to: S1MiniPrompt.userMessage(for: text))
-        .trimmingCharacters(in: CharacterSet.whitespacesAndNewlines)
-      return .cleaned(cleaned)
-    } catch {
-      cleanupLog.error("S1-mini cleanup failed: \(error.localizedDescription)")
-      return .unavailable
-    }
   }
 }
 
 struct CleanupMenuPresentation: Equatable, Sendable {
   let isEnabled: Bool
+  let prefersFastPaste: Bool
   let status: CleanupStatusPresentation
 }
 

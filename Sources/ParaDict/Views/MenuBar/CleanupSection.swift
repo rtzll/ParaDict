@@ -49,6 +49,19 @@ struct CleanupSection: View {
           isHovering = hovering
         }
       }
+
+      if viewModel.snapshot.cleanup.isEnabled {
+        Toggle(
+          "Prefer Faster Pasting",
+          isOn: Binding(
+            get: { viewModel.snapshot.cleanup.prefersFastPaste },
+            set: { viewModel.setCleanupPrefersFastPaste($0) }
+          )
+        )
+        .controlSize(.small)
+        .padding(.horizontal, 10)
+        .accessibilityHint("Paste the raw transcript if cleanup takes longer than 200 milliseconds")
+      }
     }
     .frame(maxWidth: .infinity, alignment: .leading)
   }

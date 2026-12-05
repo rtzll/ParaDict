@@ -98,6 +98,10 @@ final class MenuBarViewModel: Sendable {
     cleanupService.setEnabled(enabled)
   }
 
+  func setCleanupPrefersFastPaste(_ enabled: Bool) {
+    cleanupService.setPrefersFastPaste(enabled)
+  }
+
   func retryModelLoading() {
     recordingController.retryModelLoading()
   }

@@ -28,6 +28,22 @@ struct TranscriptChunkerTests {
 
 @MainActor
 struct S1MiniCleanupServiceTests {
+  @Test func fastPasteAcceptsCompletedCleanupIncludingEmptyText() async {
+    let result = await S1MiniCleanupService.cleanup(within: .seconds(2)) { .cleaned("") }
+    #expect(result == .cleaned(""))
+  }
+
+  @Test func fastPasteDeadlineDoesNotWaitForCleanupThatIgnoresCancellation() async {
+    let result = await S1MiniCleanupService.cleanup(within: .milliseconds(10)) {
+      await withCheckedContinuation { continuation in
+        DispatchQueue.global().asyncAfter(deadline: .now() + 0.1) {
+          continuation.resume(returning: .cleaned("late"))
+        }
+      }
+    }
+    #expect(result == .unavailable)
+  }
+
   @Test func outputBudgetDoesNotTruncateTheDocumentedSafetyMargin() {
     #expect(S1MiniCleanupService.outputTokenBudget(forInputTokens: 900) == 1_202)
   }
