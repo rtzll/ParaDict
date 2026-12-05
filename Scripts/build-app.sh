@@ -1,8 +1,6 @@
 #!/bin/bash
 set -euo pipefail
 
-ROOT=$(cd "$(dirname "$0")/.." && pwd)
-
 APP_NAME="ParaDict"
 BUILD_CONFIG="${1:-debug}"
 BUILD_DIR=".build/${BUILD_CONFIG}"
@@ -21,10 +19,6 @@ mkdir -p "$APP_BUNDLE/Contents/MacOS"
 mkdir -p "$APP_BUNDLE/Contents/Resources"
 
 cp "$BUILD_DIR/$APP_NAME" "$APP_BUNDLE/Contents/MacOS/"
-
-# MLX (S1-mini cleanup) needs its compiled Metal shaders next to the executable.
-bash "$ROOT/Scripts/build-metallib.sh"
-cp "$ROOT/.build/metallib/mlx.metallib" "$APP_BUNDLE/Contents/MacOS/"
 
 cat > "$APP_BUNDLE/Contents/Info.plist" << PLIST
 <?xml version="1.0" encoding="UTF-8"?>

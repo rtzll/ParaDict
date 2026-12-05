@@ -22,9 +22,6 @@ dev: kill package
     for fw in "{{install_path}}"/Contents/Frameworks/*.framework; do
         [ -d "$fw" ] && codesign --force --sign "{{dev_signing_id}}" "$fw"
     done
-    # Metal libraries in Contents/MacOS are nested code and must be signed first.
-    codesign --force --sign "{{dev_signing_id}}" \
-        "{{install_path}}/Contents/MacOS/mlx.metallib"
     codesign --force --sign "{{dev_signing_id}}" \
         --entitlements build/ParaDict.entitlements \
         "{{install_path}}"
