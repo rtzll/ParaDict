@@ -136,6 +136,7 @@ struct RecordingCaptureStartWorkflowTests {
     let outcome = await workflow.startRecording { update in
       previewUpdates.append(update)
     }
+    await sessionRuntime.awaitPreviewStartupForTesting()
 
     #expect(outcome == .started)
     #expect(recorder.startCalls == 1)
@@ -143,6 +144,49 @@ struct RecordingCaptureStartWorkflowTests {
     #expect(sessionRuntime.recordingState == .recording)
     #expect(previewUpdates == [.reset, .reset])
     #expect(toast.feedback.contains(RecordingFeedback(.livePreviewUnavailable)))
+  }
+
+  @Test func stopFinishesCaptureWhilePreviewStartupIsSuspended() async {
+    let recorder = WorkflowStartingRecorder()
+    let preparation = WorkflowCapturePreparing()
+    preparation.pausePreview = true
+    preparation.prepareOutcome = .ready(
+      RecordingSessionPreparation(
+        session: PendingRecordingSession(
+          recordingId: "unused",
+          resolvedDevice: ResolvedRecordingDevice(
+            deviceID: 42, resolvedDeviceName: "Mic", didFallbackToSystemDefault: false,
+            requestedMode: .systemDefault),
+          audioURL: URL(fileURLWithPath: "/tmp/recording-preview-pause.wav"),
+          streamingSession: LivePreviewSession()
+        ),
+        didFallbackToSystemDefault: false
+      ))
+    var stoppedCapture: CompletedRecordingCapture?
+    var previewUpdates: [StreamingPreviewUpdate] = []
+    let session = RecordingSession(
+      recorder: recorder, deviceManager: AudioDeviceManager(),
+      mediaPlayback: MediaPlaybackController(),
+      transcriptionProvider: TestTranscriptionProvider(), modelReadiness: WorkflowModelReadiness(),
+      feedbackPresenter: WorkflowToastPresenter(), maximumDuration: 600, warningDuration: 500,
+      clearRecordingPresentation: {}, clearOverlayStatus: {}, capturePasteDestination: { nil },
+      capturePreparation: preparation,
+      callbacks: .init { event in
+        if case .transcriptionRequested(let capture) = event { stoppedCapture = capture }
+        if case .previewUpdate(let update) = event { previewUpdates.append(update) }
+      })
+
+    let start = Task { await session.start() }
+    await preparation.waitForSuspendedPreview()
+    await session.stopAndTranscribe()
+
+    #expect(recorder.stopCalls == 1)
+    #expect(stoppedCapture?.audioURL.lastPathComponent == "recording-preview-pause.wav")
+    #expect(session.state == .processing)
+
+    await preparation.resumePreview()
+    await start.value
+    #expect(!previewUpdates.contains(.partial("late preview")))
   }
 
   @Test func startFailureResetsRecorderAndSession() async {
@@ -207,23 +251,35 @@ struct RecordingCaptureStartWorkflowTests {
 }
 
 @MainActor
-private final class WorkflowStartingRecorder: RecordingCaptureStarting, @unchecked Sendable {
+private final class WorkflowStartingRecorder: RecordingCaptureStarting, RecordingCaptureStopping {
   var actualSampleRate: Double = 16_000
+  var currentDuration: TimeInterval = 2.5
+  var actualInputDeviceName = "Mic"
   var onAudioChunk: ((Data) -> Void)?
   var startError: Error?
   var eventLog: TestEventLog?
   var mediaClientToDeactivate: FakeMediaRemote?
   private(set) var startCalls = 0
   private(set) var resetCalls = 0
+  private(set) var stopCalls = 0
+  private var currentURL: URL?
 
   func startRecording(to url: URL, resolvedDevice: ResolvedRecordingDevice) async throws {
     eventLog?.append("capture-start")
     startCalls += 1
+    currentURL = url
     mediaClientToDeactivate?.audioActive = false
     if let startError {
       throw startError
     }
   }
+
+  func stopRecording() async -> StoppedAudioCapture? {
+    stopCalls += 1
+    return currentURL.map { StoppedAudioCapture(url: $0, frameCount: 40_000) }
+  }
+
+  func cancelRecording() async {}
 
   func reset() {
     resetCalls += 1
@@ -258,9 +314,21 @@ private final class WorkflowModelReadiness: RecordingModelReadinessChecking, @un
 private final class WorkflowCapturePreparing: RecordingCapturePreparing, @unchecked Sendable {
   var prepareOutcome: RecordingSessionPreparationOutcome = .noInputDevice
   var previewResult: Result<Void, Error> = .success(())
+  var pausePreview = false
+  private var previewRelease: CheckedContinuation<Void, Never>?
+  private var previewStarted: CheckedContinuation<Void, Never>?
+  private var previewReturned: CheckedContinuation<Void, Never>?
 
   func preparePendingSession(recordingId: String) -> RecordingSessionPreparationOutcome {
-    prepareOutcome
+    guard case .ready(let preparation) = prepareOutcome else { return prepareOutcome }
+    let session = preparation.session
+    return .ready(
+      RecordingSessionPreparation(
+        session: PendingRecordingSession(
+          recordingId: recordingId, resolvedDevice: session.resolvedDevice,
+          audioURL: session.audioURL, streamingSession: session.streamingSession),
+        didFallbackToSystemDefault: preparation.didFallbackToSystemDefault
+      ))
   }
 
   func startStreamingPreview(
@@ -268,7 +336,30 @@ private final class WorkflowCapturePreparing: RecordingCapturePreparing, @unchec
     inputSampleRate: Double,
     onPreviewUpdate: @escaping @MainActor (StreamingPreviewUpdate) -> Void
   ) async -> Result<Void, Error> {
-    previewResult
+    if pausePreview {
+      await withCheckedContinuation { continuation in
+        previewRelease = continuation
+        previewStarted?.resume()
+        previewStarted = nil
+      }
+      onPreviewUpdate(.partial("late preview"))
+      previewReturned?.resume()
+      previewReturned = nil
+    }
+    return previewResult
+  }
+
+  func waitForSuspendedPreview() async {
+    guard previewRelease == nil else { return }
+    await withCheckedContinuation { previewStarted = $0 }
+  }
+
+  func resumePreview() async {
+    await withCheckedContinuation { continuation in
+      previewReturned = continuation
+      previewRelease?.resume()
+      previewRelease = nil
+    }
   }
 }
 

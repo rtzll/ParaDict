@@ -33,10 +33,14 @@ final class RecordingCaptureShutdownWorkflow: Sendable {
   }
 
   func discardActiveCapture() async {
+    let recordingId = sessionRuntime.currentRecordingId
     await cancelStreamingSession()
+    guard stillOwns(recordingId, state: .recording) else { return }
     clearRecordingPresentation()
     await recorder.cancelRecording()
+    guard stillOwns(recordingId, state: .recording) else { return }
     await mediaPlayback.restoreAfterRecording()
+    guard stillOwns(recordingId, state: .recording) else { return }
     recorder.reset()
     sessionRuntime.clearActiveCapture()
     sessionRuntime.finishRecordingCancellation()
@@ -75,9 +79,9 @@ final class RecordingCaptureShutdownWorkflow: Sendable {
     mediaPlayback.beginRestoration(latency: latency)
     guard let stoppedCapture else {
       await streamingSession?.cancel()
+      guard stillOwns(activeRecordingId, state: .processing) else { return nil }
       clearRecordingPresentation()
       recorder.reset()
-      sessionRuntime.clearActiveCapture()
       sessionRuntime.finishProcessing()
       return nil
     }
@@ -89,7 +93,6 @@ final class RecordingCaptureShutdownWorkflow: Sendable {
     else { return nil }
     latency.mark(.audioPrepared)
     let recordingId = activeRecordingId ?? Recording.generateId()
-    sessionRuntime.clearActiveCapture()
 
     return CompletedRecordingCapture(
       audioURL: stoppedCapture.url,
@@ -103,15 +106,24 @@ final class RecordingCaptureShutdownWorkflow: Sendable {
     )
   }
 
-  func stopCaptureForCancellation() async -> URL? {
+  func stopCaptureForCancellation() async -> (audioURL: URL?, finished: Bool) {
+    let recordingId = sessionRuntime.currentRecordingId
+    let streamingSession = sessionRuntime.takeActiveStreamingSession()
+    async let cancelPreview: Void? = streamingSession?.cancel()
     let audioURL = await recorder.stopRecording()?.url
+    _ = await cancelPreview
+    guard stillOwns(recordingId, state: .recording) else { return (audioURL, false) }
     await mediaPlayback.restoreAfterRecording()
-    await cancelStreamingSession()
+    guard stillOwns(recordingId, state: .recording) else { return (audioURL, false) }
     clearRecordingPresentation()
     recorder.reset()
     sessionRuntime.clearActiveCapture()
     sessionRuntime.finishRecordingCancellation()
-    return audioURL
+    return (audioURL, true)
+  }
+
+  private func stillOwns(_ recordingId: String?, state: RecordingSessionState) -> Bool {
+    sessionRuntime.currentRecordingId == recordingId && sessionRuntime.recordingState == state
   }
 
   private func cancelStreamingSession() async {

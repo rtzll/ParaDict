@@ -61,7 +61,14 @@ final class RecordingCaptureStartWorkflow: Sendable {
       return .notStarted
     }
 
-    await startStreamingPreview(for: session, onPreviewUpdate: onPreviewUpdate)
+    sessionRuntime.setActiveStreamingSession(session.streamingSession)
+    let sampleRate = recorder.actualSampleRate
+    let startup = Task { [weak self] in
+      guard let self else { return }
+      await self.startStreamingPreview(
+        for: session, sampleRate: sampleRate, onPreviewUpdate: onPreviewUpdate)
+    }
+    sessionRuntime.setPreviewStartupTask(startup)
     return .started
   }
 
@@ -109,17 +116,21 @@ final class RecordingCaptureStartWorkflow: Sendable {
     onPreviewUpdate: @escaping @MainActor (StreamingPreviewUpdate) -> Void
   ) async -> Bool {
     await mediaPlayback.prepareForRecording()
+    guard sessionRuntime.ownsCapture(session.recordingId, in: .starting) else { return false }
 
     do {
       try await recorder.startRecording(
         to: session.audioURL,
         resolvedDevice: session.resolvedDevice
       )
+      guard sessionRuntime.ownsCapture(session.recordingId, in: .starting) else { return false }
       feedbackPresenter.clearOverlayStatus()
       sessionRuntime.markRecordingStarted()
       return true
     } catch {
+      guard sessionRuntime.ownsCapture(session.recordingId, in: .starting) else { return false }
       await mediaPlayback.restoreAfterRecording()
+      guard sessionRuntime.ownsCapture(session.recordingId, in: .starting) else { return false }
       feedbackPresenter.present(.init(.recordingStartFailed(error.localizedDescription)))
       recorder.reset()
       sessionRuntime.clearActiveCapture()
@@ -133,19 +144,27 @@ final class RecordingCaptureStartWorkflow: Sendable {
 
   private func startStreamingPreview(
     for session: PendingRecordingSession,
+    sampleRate: Double,
     onPreviewUpdate: @escaping @MainActor (StreamingPreviewUpdate) -> Void
   ) async {
+    guard !Task.isCancelled, sessionRuntime.ownsCapture(session.recordingId, in: .recording) else {
+      return
+    }
     let result = await capturePreparationWorkflow.startStreamingPreview(
       for: session,
-      inputSampleRate: recorder.actualSampleRate
-    ) { update in
+      inputSampleRate: sampleRate
+    ) { [weak self] update in
+      guard self?.sessionRuntime.ownsCapture(session.recordingId, in: .recording) == true else {
+        return
+      }
       onPreviewUpdate(update)
     }
+    guard !Task.isCancelled, sessionRuntime.ownsCapture(session.recordingId, in: .recording) else {
+      return
+    }
+    sessionRuntime.setPreviewStartupTask(nil)
 
-    switch result {
-    case .success:
-      sessionRuntime.setActiveStreamingSession(session.streamingSession)
-    case .failure:
+    if case .failure = result {
       sessionRuntime.setActiveStreamingSession(nil)
       recorder.onAudioChunk = nil
       onPreviewUpdate(.reset)

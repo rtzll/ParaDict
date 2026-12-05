@@ -63,6 +63,7 @@ actor LivePreviewSession {
   private var lastPassStartedAt: ContinuousClock.Instant?
   private var audioBuffer = StreamingAudioBuffer()
   private var onPreviewUpdate: (@MainActor (StreamingPreviewUpdate) -> Void)?
+  private var inputClosed = false
 
   init(
     clock: LivePreviewClock = SystemLivePreviewClock(),
@@ -86,6 +87,7 @@ actor LivePreviewSession {
     inputSampleRate: Double,
     onPreviewUpdate: @escaping @MainActor (StreamingPreviewUpdate) -> Void
   ) {
+    guard !Task.isCancelled, !inputClosed else { return }
     let manager = AsrManager(models: models)
     let decoderLayerCount = models.version.decoderLayers
 
@@ -133,6 +135,7 @@ actor LivePreviewSession {
   }
 
   func cancel() async {
+    inputClosed = true
     stopPreview()
     chunkSource.finish()
     chunkPumpTask?.cancel()
@@ -149,6 +152,7 @@ actor LivePreviewSession {
   }
 
   func finishInput(expectedFrameCount: Int?) async -> StreamingCaptureAudio? {
+    inputClosed = true
     stopPreview()
     chunkSource.finish()
     defer {

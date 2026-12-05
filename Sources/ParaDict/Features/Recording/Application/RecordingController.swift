@@ -177,21 +177,25 @@ final class RecordingController: Sendable {
   }
 
   func transcribe(_ capture: CompletedRecordingCapture) async {
-    let outcome = await transcriptionWorkflow.process(capture) { text, delivery in
-      performIfProcessingCaptureActive {
+    let outcome = await transcriptionWorkflow.process(
+      capture,
+      shouldContinue: {
+        recordingSession.isProcessing(capture.recordingId)
+      },
+      onDelivery: { text, delivery in
+        guard recordingSession.isProcessing(capture.recordingId) else { return }
         lastTranscript = text
         resetTranscriptionPresentation()
         presentFeedback(.init(.transcriptDelivered(delivery)))
         capture.latency?.mark(.readyForShortcut)
-      }
-    }
+      })
 
     if case .recognized(_, let saving) = outcome {
       handleHistorySave(saving)
       return
     }
 
-    performIfProcessingCaptureActive {
+    if recordingSession.isProcessing(capture.recordingId) {
       handleTranscriptionOutcome(outcome)
       capture.latency?.mark(.readyForShortcut)
     }
@@ -219,11 +223,6 @@ final class RecordingController: Sendable {
     presentFeedback(.init(.livePreviewUnavailable))
   }
 
-  private func performIfProcessingCaptureActive(_ operation: () -> Void) {
-    guard recordingSessionState == .processing else { return }
-    operation()
-  }
-
   private func resetTranscriptionPresentation() {
     recordingSession.finishProcessing()
     clearRecordingPresentation()
@@ -234,7 +233,7 @@ final class RecordingController: Sendable {
     resetTranscriptionPresentation()
 
     switch outcome {
-    case .recognized:
+    case .recognized, .superseded:
       break
     case .empty:
       presentFeedback(.init(.emptyTranscription))
@@ -295,8 +294,10 @@ final class RecordingController: Sendable {
 
 #if DEBUG
   extension RecordingController {
-    func setRecordingSessionStateForTesting(_ state: RecordingSessionState) {
-      recordingSession.forceStateForTesting(state)
+    func setRecordingSessionStateForTesting(
+      _ state: RecordingSessionState, recordingId: String? = nil
+    ) {
+      recordingSession.forceStateForTesting(state, recordingId: recordingId)
     }
   }
 #endif

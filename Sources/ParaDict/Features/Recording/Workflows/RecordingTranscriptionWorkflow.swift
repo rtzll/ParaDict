@@ -4,6 +4,7 @@ enum RecordingTranscriptionOutcome: Equatable, Sendable {
   case recognized(delivery: TranscriptDelivery, saving: RecordingSaveOutcome)
   case empty
   case recognitionFailed(String)
+  case superseded
 }
 
 @MainActor
@@ -27,12 +28,15 @@ final class RecordingTranscriptionWorkflow: Sendable {
 
   func process(
     _ capture: CompletedRecordingCapture,
+    shouldContinue: () -> Bool = { true },
     onDelivery: (String, TranscriptDelivery) -> Void = { _, _ in }
   ) async -> RecordingTranscriptionOutcome {
+    guard shouldContinue() else { return .superseded }
     let result: TranscriptionResult
     do {
       result = try await provider.transcribe(capture)
     } catch {
+      guard shouldContinue() else { return .superseded }
       try? await recordingHistory.saveFailedRecording(
         Recording.failed(
           id: capture.recordingId,
@@ -42,6 +46,7 @@ final class RecordingTranscriptionWorkflow: Sendable {
         ))
       return .recognitionFailed(error.localizedDescription)
     }
+    guard shouldContinue() else { return .superseded }
     capture.latency?.mark(.transcriptionFinished)
 
     guard !result.text.isEmpty else {
@@ -50,6 +55,7 @@ final class RecordingTranscriptionWorkflow: Sendable {
     }
 
     let finalResult = await applyingCleanup(to: result)
+    guard shouldContinue() else { return .superseded }
     capture.latency?.mark(.cleanupFinished)
 
     guard !finalResult.text.isEmpty else {

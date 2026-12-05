@@ -4,6 +4,7 @@ private struct ActiveCaptureContext {
   let recordingId: String
   var warningShown = false
   var streamingSession: LivePreviewSession?
+  var previewStartupTask: Task<Void, Never>?
 }
 
 private struct CancelShortcutConfirmationContext {
@@ -13,17 +14,18 @@ private struct CancelShortcutConfirmationContext {
 
 @MainActor
 private final class CaptureTransitionGate {
-  private var inFlight = false
+  private var owner: UUID?
 
   func perform(_ operation: () async -> Void) async {
-    guard !inFlight else { return }
-    inFlight = true
-    defer { inFlight = false }
+    guard owner == nil else { return }
+    let token = UUID()
+    owner = token
+    defer { if owner == token { owner = nil } }
     await operation()
   }
 
   func reset() {
-    inFlight = false
+    owner = nil
   }
 }
 
@@ -61,7 +63,16 @@ final class RecordingSessionRuntime: Sendable {
   }
 
   func clearActiveCapture() {
+    activeCaptureContext?.previewStartupTask?.cancel()
     activeCaptureContext = nil
+  }
+
+  func ownsCapture(_ recordingId: String, in state: RecordingSessionState) -> Bool {
+    currentRecordingId == recordingId && recordingState == state
+  }
+
+  func setPreviewStartupTask(_ task: Task<Void, Never>?) {
+    activeCaptureContext?.previewStartupTask = task
   }
 
   func setActiveStreamingSession(_ session: LivePreviewSession?) {
@@ -74,6 +85,8 @@ final class RecordingSessionRuntime: Sendable {
     guard var context = activeCaptureContext else { return nil }
     let session = context.streamingSession
     context.streamingSession = nil
+    context.previewStartupTask?.cancel()
+    context.previewStartupTask = nil
     activeCaptureContext = context
     return session
   }
@@ -113,7 +126,9 @@ final class RecordingSessionRuntime: Sendable {
 
   @discardableResult
   func finishProcessing() -> Bool {
-    sessionStateMachine.finishProcessing()
+    guard sessionStateMachine.finishProcessing() else { return false }
+    clearActiveCapture()
+    return true
   }
 
   @discardableResult
@@ -131,6 +146,7 @@ final class RecordingSessionRuntime: Sendable {
     let task = Task { @MainActor [weak self] in
       guard let self else { return }
       try? await Task.sleep(for: .seconds(self.cancelShortcutConfirmationWindow))
+      guard !Task.isCancelled else { return }
       self.clearPendingCancelShortcut()
     }
     cancelShortcutConfirmationContext = CancelShortcutConfirmationContext(hint: hint, task: task)
@@ -145,6 +161,10 @@ final class RecordingSessionRuntime: Sendable {
   }
 
   #if DEBUG
+    func awaitPreviewStartupForTesting() async {
+      await activeCaptureContext?.previewStartupTask?.value
+    }
+
     /// Awaits the scheduled auto-expiry of the cancel-shortcut hint. Lets tests
     /// assert post-expiry state without relying on wall-clock sleeps.
     func awaitCancelShortcutExpiryForTesting() async {

@@ -62,7 +62,7 @@ struct RecordingCaptureShutdownWorkflowTests {
     #expect(clearedPresentationCount == 0)
     #expect(clearedOverlayCount == 1)
     #expect(sessionRuntime.recordingState == .processing)
-    #expect(sessionRuntime.currentRecordingId == nil)
+    #expect(sessionRuntime.currentRecordingId == "recording-success")
   }
 
   @Test func failedStopClearsSessionAndReturnsNil() async {
@@ -115,7 +115,8 @@ struct RecordingCaptureShutdownWorkflowTests {
       clearOverlayStatus: {}
     )
 
-    let audioURL = await workflow.stopCaptureForCancellation()
+    let (audioURL, finished) = await workflow.stopCaptureForCancellation()
+    #expect(finished)
 
     #expect(audioURL == recorder.stopRecordingResult)
     #expect(recorder.stopRecordingCalls == 1)

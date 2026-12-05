@@ -191,7 +191,7 @@ struct RecordingControllerTests {
     )
     let audioURL = try makeAudioFile(named: "success.wav", size: 8)
     controller.recorder.state = .processing
-    controller.setRecordingSessionStateForTesting(.processing)
+    controller.setRecordingSessionStateForTesting(.processing, recordingId: "recording-123")
     controller.partialTranscript = "partial text"
     controller.overlayStatus = OverlayStatus(kind: .warning, title: "Existing", message: "status")
     recordings.onCompletedSave = { [weak controller] in
@@ -242,7 +242,7 @@ struct RecordingControllerTests {
     )
     let audioURL = try makeAudioFile(named: "empty.wav", size: 4)
     controller.recorder.state = .processing
-    controller.setRecordingSessionStateForTesting(.processing)
+    controller.setRecordingSessionStateForTesting(.processing, recordingId: "recording-empty")
     controller.partialTranscript = "partial text"
     controller.overlayStatus = OverlayStatus(kind: .warning, title: "Existing", message: "status")
 
@@ -285,7 +285,7 @@ struct RecordingControllerTests {
     )
     let audioURL = try makeAudioFile(named: "failure.wav", size: 6)
     controller.recorder.state = .processing
-    controller.setRecordingSessionStateForTesting(.processing)
+    controller.setRecordingSessionStateForTesting(.processing, recordingId: "recording-failure")
     controller.partialTranscript = "partial text"
     controller.overlayStatus = OverlayStatus(kind: .warning, title: "Existing", message: "status")
 

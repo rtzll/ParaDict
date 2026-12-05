@@ -14,7 +14,7 @@ final class RecordingSession: Sendable {
     let handleEvent: @MainActor (RecordingSessionFlowEvent) -> Void
   }
 
-  private let recorder: AudioRecorder
+  private let recorder: RecordingCaptureStarting & RecordingCaptureStopping
   private let sessionRuntime: RecordingSessionRuntime
   private let mediaPlayback: MediaPlaybackController
   private let captureStartWorkflow: RecordingCaptureStartWorkflow
@@ -43,7 +43,7 @@ final class RecordingSession: Sendable {
   )
 
   init(
-    recorder: AudioRecorder,
+    recorder: RecordingCaptureStarting & RecordingCaptureStopping,
     deviceManager: AudioDeviceManager,
     mediaPlayback: MediaPlaybackController,
     transcriptionProvider: TranscriptionProviding,
@@ -54,15 +54,18 @@ final class RecordingSession: Sendable {
     clearRecordingPresentation: @escaping @MainActor () -> Void,
     clearOverlayStatus: @escaping @MainActor () -> Void,
     capturePasteDestination: @escaping @MainActor () -> PasteDestination?,
+    capturePreparation: (any RecordingCapturePreparing)? = nil,
     callbacks: Callbacks
   ) {
     let sessionRuntime = RecordingSessionRuntime { hint in
       callbacks.handleEvent(.overlayHintChanged(hint))
     }
-    let capturePreparationWorkflow = RecordingCapturePreparationWorkflow(
-      deviceResolver: deviceManager,
-      modelProvider: transcriptionProvider
-    )
+    let capturePreparationWorkflow =
+      capturePreparation
+      ?? RecordingCapturePreparationWorkflow(
+        deviceResolver: deviceManager,
+        modelProvider: transcriptionProvider
+      )
     let captureStartWorkflow = RecordingCaptureStartWorkflow(
       recorder: recorder,
       mediaPlayback: mediaPlayback,
@@ -108,13 +111,17 @@ final class RecordingSession: Sendable {
     sessionRuntime.finishProcessing()
   }
 
+  func isProcessing(_ recordingId: String) -> Bool {
+    sessionRuntime.ownsCapture(recordingId, in: .processing)
+  }
+
   func start() async {
     await sessionRuntime.performTransition {
       guard sessionRuntime.recordingState == .idle else { return }
       let outcome = await captureStartWorkflow.startRecording { [weak self] update in
         self?.callbacks.handleEvent(.previewUpdate(update))
       }
-      guard case .started = outcome else { return }
+      guard case .started = outcome, state == .recording else { return }
       durationMonitor.start()
       callbacks.handleEvent(.recordingStarted)
     }
@@ -135,8 +142,8 @@ final class RecordingSession: Sendable {
 
   func cancel() async {
     await performEndedRecordingTransition {
-      let audioURL = await captureShutdownWorkflow.stopCaptureForCancellation()
-      feedbackPresenter.present(.init(.recordingCanceled))
+      let (audioURL, finished) = await captureShutdownWorkflow.stopCaptureForCancellation()
+      if finished { feedbackPresenter.present(.init(.recordingCanceled)) }
       if let audioURL {
         try? FileManager.default.removeItem(at: audioURL)
       }
@@ -153,10 +160,8 @@ final class RecordingSession: Sendable {
     sessionRuntime.clearPendingCancelShortcut()
     callbacks.handleEvent(.previewUpdate(.reset))
     feedbackPresenter.clearOverlayStatus()
-    Task { [mediaPlayback] in
-      await session?.cancel()
-      await mediaPlayback.restoreAfterRecording()
-    }
+    mediaPlayback.beginRestoration()
+    Task { await session?.cancel() }
     feedbackPresenter.present(.init(.recordingInterrupted(message)))
     recorder.reset()
   }
@@ -176,8 +181,9 @@ final class RecordingSession: Sendable {
   }
 
   #if DEBUG
-    func forceStateForTesting(_ state: RecordingSessionState) {
+    func forceStateForTesting(_ state: RecordingSessionState, recordingId: String? = nil) {
       sessionRuntime.forceStateForTesting(state)
+      if let recordingId { sessionRuntime.beginActiveCapture(recordingId: recordingId) }
     }
   #endif
 }

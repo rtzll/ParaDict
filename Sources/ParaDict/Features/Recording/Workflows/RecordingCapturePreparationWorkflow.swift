@@ -70,6 +70,7 @@ final class RecordingCapturePreparationWorkflow: Sendable {
   ) async -> Result<Void, Error> {
     do {
       let models = try await modelProvider.models()
+      try Task.checkCancellation()
       await session.streamingSession.start(
         models: models,
         inputSampleRate: inputSampleRate,
