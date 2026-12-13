@@ -23,6 +23,11 @@ struct RecordingTranscription: Codable, Equatable, Hashable, Sendable {
   let model: String
   let transcriptionDuration: TimeInterval
 
+  var rawAlternative: String? {
+    guard let rawText, !rawText.isEmpty, rawText != text else { return nil }
+    return rawText
+  }
+
   init(
     text: String,
     rawText: String? = nil,

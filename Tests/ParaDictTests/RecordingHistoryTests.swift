@@ -84,10 +84,20 @@ struct RecordingHistoryTests {
     #expect(history.statistics.totalWords == 0)
   }
 
+  @Test(arguments: [(nil, nil), ("", nil), ("Send it.", nil), ("Um, send it.", "Um, send it.")])
+  func onlyOffersDistinctRawTranscripts(rawText: String?, expected: String?) throws {
+    let recording = makeRecording(
+      id: "transcript", duration: 12, text: "Send it.", rawText: rawText)
+    let reloaded = try JSONDecoder().decode(Recording.self, from: JSONEncoder().encode(recording))
+    #expect(reloaded.transcription?.text == "Send it.")
+    #expect(reloaded.transcription?.rawAlternative == expected)
+  }
+
   private func makeRecording(
     id: String,
     duration: TimeInterval,
     text: String?,
+    rawText: String? = nil,
     status: RecordingStatus = .completed,
     createdAt: Date = Date(timeIntervalSince1970: 0)
   ) -> Recording {
@@ -104,6 +114,7 @@ struct RecordingHistoryTests {
       transcription: text.map {
         RecordingTranscription(
           text: $0,
+          rawText: rawText,
           segments: [],
           language: "en",
           model: "test",

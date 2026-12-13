@@ -20,7 +20,8 @@ Enable **Improve Transcripts** under **Cleanup** in the menu bar. ParaDict downl
 [CleanupTaggerV3.1 by Hex](https://github.com/anomalyco/hex/releases/tag/model-cleanup-tagger-3)
 (about 30 MB) and runs it on this Mac to clean English transcripts. ParaDict uses the original
 transcript if cleanup is unavailable. **Prefer Faster Pasting** also uses the original when
-cleanup exceeds 200 ms.
+cleanup exceeds 200 ms. When cleanup changes a saved transcript, open it in **History**
+to view and copy either the **Cleaned** or **Raw** version.
 
 If `just dev` fails because the signing identity is missing, open Keychain Access, create a new self-signed certificate, choose `Code Signing`, name it `local-dev`, then rerun `just dev` or set `DEV_CODESIGN_IDENTITY` to a different installed identity.
 

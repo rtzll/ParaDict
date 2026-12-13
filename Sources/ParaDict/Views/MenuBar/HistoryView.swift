@@ -2,8 +2,14 @@ import Accessibility
 import SwiftUI
 
 struct HistoryView: View {
+  private enum TranscriptVersion: Hashable {
+    case cleaned
+    case raw
+  }
+
   @Environment(MenuBarViewModel.self) private var viewModel
   @State private var selectedID: String?
+  @State private var transcriptVersion: TranscriptVersion = .cleaned
   @State private var deletionCandidate: Recording?
   @State private var showingDelete = false
   @State private var deleteError: String?
@@ -116,13 +122,18 @@ struct HistoryView: View {
   private func historyRows(_ recordings: [Recording]) -> some View {
     LazyVStack(spacing: 2) {
       ForEach(recordings) { recording in
-        HistoryRow(recording: recording) { selectedID = recording.id }
+        HistoryRow(recording: recording) {
+          transcriptVersion = .cleaned
+          selectedID = recording.id
+        }
       }
     }
   }
 
   private func details(for recording: Recording) -> some View {
-    VStack(alignment: .leading, spacing: 12) {
+    let rawText = recording.transcription?.rawAlternative
+    let text = (transcriptVersion == .raw ? rawText : nil) ?? recording.transcription?.text
+    return VStack(alignment: .leading, spacing: 12) {
       HStack {
         Text(
           recording.createdAt.formatted(.dateTime.month(.abbreviated).day().year().hour().minute())
@@ -130,7 +141,9 @@ struct HistoryView: View {
         .font(.caption)
         .foregroundStyle(.secondary)
         Spacer()
-        if let text = recording.transcription?.text { TranscriptCopyButton(text: text) }
+        if let text {
+          TranscriptCopyButton(text: text).id(transcriptVersion)
+        }
         Button("Delete Recording", systemImage: "trash", role: .destructive) {
           deletionCandidate = recording
           showingDelete = true
@@ -141,13 +154,24 @@ struct HistoryView: View {
         .help("Delete Recording")
       }
 
+      if rawText != nil {
+        Picker("Transcript Version", selection: $transcriptVersion) {
+          Text("Cleaned").tag(TranscriptVersion.cleaned)
+          Text("Raw").tag(TranscriptVersion.raw)
+        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+        .accessibilityLabel("Transcript Version")
+      }
+
       ScrollView {
-        Text(recording.transcription?.text ?? "No transcription")
+        Text(text ?? "No transcription")
           .font(.body)
           .textSelection(.enabled)
           .frame(maxWidth: .infinity, alignment: .leading)
       }
       .frame(height: 210)
+      .id(transcriptVersion)
     }
     .padding(16)
   }
