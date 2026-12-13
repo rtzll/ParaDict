@@ -97,8 +97,6 @@ enum CleanupV3ITN {
       "^(?:[$\u{20ac}\u{a3}]?\\d[\\d,]*(?:\\.\\d+)?(?:%|k|st|nd|rd|th)?|\\d{1,2}:\\d{2}(?:am|pm)?)$"
   )
   private static let hostTLDRegex = try! NSRegularExpression(pattern: "[a-z0-9]\\.([a-z]{2,})$")
-  private static let codeMarkRegex = try! NSRegularExpression(pattern: "[_/\\-.:@#=~+]")
-  private static let identifierRegex = try! NSRegularExpression(pattern: "^[a-z][a-z0-9]*$")
   private static let leadRegex = try! NSRegularExpression(
     pattern: "^[(\\[{\"\u{201c}\u{2018}\u{2014}\u{2013}]+")
   private static let trailRegex = try! NSRegularExpression(
@@ -557,24 +555,7 @@ enum CleanupV3ITN {
   }
 
   static func code(_ tokens: [String]) -> String? {
-    let normalized = norms(tokens)
-    guard !normalized.isEmpty else { return nil }
-    if normalized.contains(where: { symbolsTable[$0] != nil || $0 == "forward" }) {
-      let joined = symbolJoin(normalized)
-      return matches(codeMarkRegex, joined) ? joined : nil
-    }
-    if (2...6).contains(normalized.count) && normalized.allSatisfy({ matches(identifierRegex, $0) })
-    {
-      var out = normalized[0]
-      for word in normalized.dropFirst() {
-        if let first = word.first {
-          out.append(String(first).uppercased())
-          out.append(contentsOf: word.dropFirst())
-        }
-      }
-      return out
-    }
-    return nil
+    CleanupV3CodeITN.format(tokens)
   }
 
   static func format(_ kind: CleanupV3SpanKind, tokens: [String]) -> String? {
