@@ -106,10 +106,15 @@ struct CleanupV3CRF: Equatable, Sendable, Decodable {
     }
   }
 
-  func gated(_ emissions: [[Float]], floor: Double) -> [Int] {
-    var path = viterbi(emissions)
-    guard !path.isEmpty else { return path }
-    let count = path.count
+  private struct Posteriors {
+    let alpha: [[Double]]
+    let beta: [[Double]]
+    let logPartition: Double
+  }
+
+  private func posteriors(_ emissions: [[Float]]) -> Posteriors? {
+    let count = emissions.count
+    guard count > 0 else { return nil }
     let n = start.count
 
     var alpha = [[Double]](repeating: [Double](repeating: -.infinity, count: n), count: count)
@@ -132,7 +137,13 @@ struct CleanupV3CRF: Equatable, Sendable, Decodable {
     }
 
     let z = Self.lse((0..<n).map { i in alpha[count - 1][i] + end[i] })
-    guard z.isFinite else {
+    return z.isFinite ? Posteriors(alpha: alpha, beta: beta, logPartition: z) : nil
+  }
+
+  func gated(_ emissions: [[Float]], floor: Double) -> [Int] {
+    var path = viterbi(emissions)
+    let count = path.count
+    guard let posterior = posteriors(emissions) else {
       return [Int](repeating: 0, count: count)
     }
 
@@ -146,18 +157,49 @@ struct CleanupV3CRF: Equatable, Sendable, Decodable {
       while b < count && path[b] != 0 {
         b += 1
       }
-      var restricted = alpha[a]
+      var restricted = posterior.alpha[a]
       restricted[0] = -.infinity
       if a + 1 < b {
         for row in emissions[(a + 1)..<b] {
           restricted = forward(row, prev: restricted, deleted: true)
         }
       }
-      let mass = Self.lse((1..<n).map { j in restricted[j] + beta[b - 1][j] })
-      if exp(mass - z) < floor {
+      let mass = Self.lse((1..<start.count).map { j in restricted[j] + posterior.beta[b - 1][j] })
+      if exp(mass - posterior.logPartition) < floor {
         for index in a..<b {
           path[index] = 0
         }
+      }
+      a = b
+    }
+    return path
+  }
+
+  /// Require each Viterbi BIO span to clear its marginal posterior, not just win the best path.
+  func gatedBIO(_ emissions: [[Float]], floor: Double) -> [Int] {
+    var path = viterbi(emissions)
+    guard let posterior = posteriors(emissions) else {
+      return [Int](repeating: 0, count: path.count)
+    }
+
+    var a = 0
+    while a < path.count {
+      let begin = path[a]
+      guard begin % 2 == 1 else {
+        path[a] = 0
+        a += 1
+        continue
+      }
+      let inside = begin + 1
+      var b = a + 1
+      var internalScore = 0.0
+      while b < path.count && path[b] == inside {
+        internalScore += trans[path[b - 1]][inside] + Double(emissions[b][inside])
+        b += 1
+      }
+      let mass = posterior.alpha[a][begin] + internalScore + posterior.beta[b - 1][path[b - 1]]
+      if exp(mass - posterior.logPartition) < floor {
+        for index in a..<b { path[index] = 0 }
       }
       a = b
     }
