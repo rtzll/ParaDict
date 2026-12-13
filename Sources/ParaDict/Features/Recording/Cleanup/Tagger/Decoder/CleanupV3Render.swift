@@ -5,7 +5,18 @@ import Foundation
 /// Schema-3 structural decoder and delta-only renderer (`src/dictation/cleanup/v2/v3.rs` + `v3/render.rs`).
 enum CleanupV3Decoder {
   private static let closingWrappers: Set<Unicode.Scalar> = [
-    "\"", "'", "\u{201d}", "\u{2019}", ")", "]", "}",
+    "\"", "'", "\u{201d}", "\u{2019}", ")", "]", "}", "»",
+  ]
+  private static let openingWrappers: Set<Unicode.Scalar> = [
+    "\"", "'", "\u{201c}", "\u{2018}", "(", "[", "{", "«",
+  ]
+  private static let commandNames: Set<String> = [
+    "chmod", "chown", "curl", "grep", "kubectl", "npm", "npx", "pip", "pnpm", "rsync", "sudo",
+  ]
+  private static let commonSubcommands: Set<String> = [
+    "add", "branch", "build", "check", "checkout", "clean", "clone", "commit", "diff", "fetch",
+    "init", "install", "log", "merge", "pull", "push", "rebase", "restore", "run", "show", "status",
+    "switch", "tag", "test", "update",
   ]
   private static let trailingClauseMarks: Set<Unicode.Scalar> = [
     ",", ".", "?", "!", ";", ":", "\u{2014}", "\u{2013}",
@@ -14,8 +25,9 @@ enum CleanupV3Decoder {
     ",", ".", "?", "!", ";", ":",
   ]
   private static let terminalMarks: Set<Unicode.Scalar> = [
-    ".", "?", "!",
+    ".", "?", "!", "。", "？", "！",
   ]
+  private static let colonMarks: Set<Unicode.Scalar> = [":", "："]
 
   static func decode(
     atoms: CleanupV3Atoms,
@@ -73,27 +85,30 @@ enum CleanupV3Decoder {
     return (1.0 / total) >= floor ? best : 0
   }
 
+  private static func firstContentScalar(in text: String) -> String.UnicodeScalarView.Index? {
+    text.unicodeScalars.firstIndex { !openingWrappers.contains($0) }
+  }
+
+  private static func startsUppercase(_ text: String) -> Bool {
+    firstContentScalar(in: text).map { text.unicodeScalars[$0].properties.isUppercase } ?? false
+  }
+
+  private static func preservesLowercase(_ core: String, next: String?) -> Bool {
+    guard !startsUppercase(core) else { return false }
+    let word = CleanupV3ITN.norm(core)
+    if commandNames.contains(word) || word == "etc" || word == "vs" { return true }
+    guard word == "git" || word == "cargo", let next else { return false }
+    let argument = CleanupV3ITN.norm(next)
+    return argument.hasPrefix("-") || commonSubcommands.contains(argument)
+  }
+
   static func casing(_ raw: String, edit: Int) -> String {
-    let scalars = Array(raw.unicodeScalars)
-    guard let first = scalars.first else { return "" }
-    switch edit {
-    case 1:
-      var out = String(first).uppercased()
-      var tail = String.UnicodeScalarView()
-      tail.append(contentsOf: scalars.dropFirst())
-      out.append(String(tail))
-      return out
-    case 2:
-      var out = String(first).lowercased()
-      var tail = String.UnicodeScalarView()
-      tail.append(contentsOf: scalars.dropFirst())
-      out.append(String(tail))
-      return out
-    case 3:
-      return raw.uppercased()
-    default:
-      return raw
-    }
+    if edit == 3 { return raw.uppercased() }
+    guard edit == 1 || edit == 2, let first = firstContentScalar(in: raw) else { return raw }
+    let scalars = raw.unicodeScalars
+    let letter = String(scalars[first])
+    let changed = edit == 1 ? letter.uppercased() : letter.lowercased()
+    return String(scalars[..<first]) + changed + String(scalars[scalars.index(after: first)...])
   }
 
   static func punctuation(core: String, sep: String, edit: Int, next: String?) -> (String, String) {
@@ -161,6 +176,9 @@ enum CleanupV3Decoder {
     }
     var out = atoms.leading
     let spanKinds: [CleanupV3SpanKind] = [.number, .email, .url, .code, .unit]
+    var atProseSentenceStart = true
+    var followsColon = false
+    var previousSurvivorEnd: Int?
 
     var m = 0
     while m < kept.count {
@@ -253,7 +271,20 @@ enum CleanupV3Decoder {
       let caseLocked =
         CleanupV3Safety.caseLocked(core)
         || atoms.items[start...i].contains { CleanupV3Safety.caseLocked($0.core) }
-      let caseEdit = caseLocked ? 0 : winner(logits[start].casing, floor: decode.minCaseEditProb)
+      let nextCore = next.map { atoms.items[$0].core }
+      var caseEdit = caseLocked ? 0 : winner(logits[start].casing, floor: decode.minCaseEditProb)
+      if !caseLocked {
+        let keepLowercase = preservesLowercase(core, next: nextCore)
+        if caseEdit == 1 && ((!atProseSentenceStart && !followsColon) || keepLowercase) {
+          caseEdit = 0
+        }
+        let deletedFrom = previousSurvivorEnd.map { $0 + 1 } ?? 0
+        if atProseSentenceStart, deletedFrom < start, !keepLowercase, caseEdit != 3,
+          atoms.items[deletedFrom..<start].contains(where: { startsUppercase($0.core) })
+        {
+          caseEdit = 1
+        }
+      }
 
       let casedCore = casing(core, edit: caseEdit)
       let trailing =
@@ -264,8 +295,13 @@ enum CleanupV3Decoder {
         core: casedCore,
         sep: trailing,
         edit: punctEdit,
-        next: next.map { atoms.items[$0].core }
+        next: nextCore
       )
+      atProseSentenceStart =
+        sep.contains(where: \.isNewline)
+        || endsWithScalar(in: terminalMarks, strippingClosingWrappersFrom: finalCore)
+      followsColon = endsWithScalar(in: colonMarks, strippingClosingWrappersFrom: finalCore)
+      previousSurvivorEnd = i
       out.append(finalCore)
       out.append(sep)
       m += consumed
