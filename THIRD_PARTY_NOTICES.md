@@ -15,7 +15,8 @@ The weights are licensed under [Apache 2.0](https://www.apache.org/licenses/LICE
 
 ## Cleanup Tagger decoder
 
-The Swift decoder and model archive reader are adapted from [Hex v3.6.1](https://github.com/anomalyco/hex/tree/6ee400d3cdae75778a31822faad5924f88a5efc3).
+The Swift decoder and model archive reader are adapted from [Hex v3.6.1](https://github.com/anomalyco/hex/tree/6ee400d3cdae75778a31822faad5924f88a5efc3),
+with selected decoder fixes from [Hex #3819](https://github.com/anomalyco/hex/pull/3819).
 
 MIT License
 

@@ -74,13 +74,69 @@ enum CleanupV3Safety {
       || word.unicodeScalars.contains(where: isNumericScalar)
   }
 
+  private static func normalized(_ word: String) -> String {
+    CleanupV3ITN.norm(word).replacingOccurrences(of: "\u{2019}", with: "'")
+  }
+
+  private static func isNegation(_ normalized: String) -> Bool {
+    negations.contains(normalized) || normalized.hasSuffix("n't")
+  }
+
   private static func isProtected(_ word: String) -> Bool {
-    let bare = CleanupV3ITN.norm(word).replacingOccurrences(of: "\u{2019}", with: "'")
-    return caseLocked(word)
-      || word.unicodeScalars.contains(where: CleanupV3Atoms.cjk)
-      || word.contains("-")
-      || negations.contains(bare)
-      || bare.hasSuffix("n't")
+    caseLocked(word) || isNegation(normalized(word))
+  }
+
+  private static let closingWrappers: Set<Character> = ["\"", "'", "”", "’", ")", "]", "}", "»"]
+  private static let sentenceTerminals: Set<Character> = [".", "?", "!", "。", "？", "！"]
+  private static let repairCues: Set<String> = [
+    "wait", "sorry", "mean", "meant", "instead", "rather",
+  ]
+  private static let questionWords: Set<String> = ["what", "why", "how", "where", "who", "when"]
+
+  private static func endsSentence(_ word: String) -> Bool {
+    word.last(where: { !closingWrappers.contains($0) }).map(sentenceTerminals.contains) ?? false
+  }
+
+  // A paired tag is not permission to remove protected content by itself.
+  private static func hasCompatibleReplacement(
+    for word: String, in words: [String], deleting range: Range<Int>
+  ) -> Bool {
+    guard range.upperBound < words.count else { return false }
+    let right = words[range.upperBound]
+    let bare = normalized(word)
+    let rightBare = normalized(right)
+    if isNegation(bare), !isNegation(rightBare) {
+      let explicitNoCue =
+        bare == "no" && !questionWords.contains(rightBare)
+        && words[range].contains { repairCues.contains(normalized($0)) }
+      if !explicitNoCue { return false }
+    }
+    if word.unicodeScalars.contains(where: isNumericScalar),
+      !right.unicodeScalars.contains(where: isNumericScalar), CleanupV3ITN.number([right]) == nil
+    {
+      return false
+    }
+    if word.unicodeScalars.contains(where: CleanupV3Atoms.cjk),
+      !right.unicodeScalars.contains(where: CleanupV3Atoms.cjk)
+    {
+      return false
+    }
+    return !surfaceLocked(word) || surfaceLocked(right)
+  }
+
+  private static func repeats(
+    _ range: Range<Int>, at next: Int, words: [String], actions: [CleanupV3Action]
+  ) -> Bool {
+    let end = next + range.count
+    guard end <= words.count, actions[next..<end].allSatisfy({ !$0.isDelete }) else {
+      return false
+    }
+    let first = normalized(words[range.lowerBound])
+    guard range.count != 1 || !["no", "not", "never"].contains(first) else { return false }
+    return zip(words[range], words[next..<end]).allSatisfy { left, right in
+      let bare = normalized(left)
+      return !bare.isEmpty && bare == normalized(right)
+    }
   }
 
   private static func isQuotative(_ words: [String], at index: Int) -> Bool {
@@ -115,36 +171,44 @@ enum CleanupV3Safety {
         end += 1
       }
 
-      var repeatEnd: Int?
-      for split in stride(from: end, through: start + 1, by: -1) {
-        let n = split - start
-        guard end + n <= words.count,
-          actions[split..<end].allSatisfy({ $0 == .deleteFiller }),
-          actions[end..<(end + n)].allSatisfy({ !$0.isDelete })
-        else {
+      if start > 0, !endsSentence(words[start - 1]),
+        let terminal = (start..<end).first(where: { endsSentence(words[$0]) })
+      {
+        let completed = start..<(terminal + 1)
+        // Keep the completed sentence, but reconsider any trailing filler separately.
+        let onlyFillers = actions[completed].allSatisfy { $0 == .deleteFiller }
+        let exactRepeat =
+          repeats(completed, at: end, words: words, actions: actions)
+          && (completed.count > 1 || endsSentence(words[end]))
+        if !onlyFillers && !exactRepeat {
+          for index in completed { actions[index] = .keep }
+          start = completed.upperBound
           continue
         }
-        let exactMatch = zip(words[start..<split], words[end..<(end + n)]).allSatisfy {
-          left, right in
-          let nl = CleanupV3ITN.norm(left)
-          return !nl.isEmpty && nl == CleanupV3ITN.norm(right)
-        }
-        guard exactMatch else { continue }
-        let firstNorm = CleanupV3ITN.norm(words[start])
-        if n == 1 && (firstNorm == "no" || firstNorm == "not" || firstNorm == "never") {
-          continue
-        }
-        repeatEnd = split
-        break
       }
 
-      let veto = (start..<end).contains { i in
-        if isQuotative(words, at: i) && actions[i] == .deleteFiller {
-          return true
-        }
-        let inRepeat = repeatEnd.map { i < $0 } ?? false
-        return !paired[i] && !inRepeat && isProtected(words[i])
+      let repeatEnd = stride(from: end, through: start + 1, by: -1).first { split in
+        actions[split..<end].allSatisfy { $0 == .deleteFiller }
+          && repeats(start..<split, at: end, words: words, actions: actions)
       }
+      let completePair = start == 0 || !paired[start - 1] || actions[start - 1].isDelete
+      let range = start..<end
+      let clauseFinalActually =
+        range.count > 1 && normalized(words[end - 1]) == "actually"
+        && (end == words.count || endsSentence(words[end - 1]))
+        && actions[range].contains(.deleteCorrection)
+      let veto =
+        clauseFinalActually
+        || range.contains { i in
+          if isQuotative(words, at: i) && actions[i] == .deleteFiller {
+            return true
+          }
+          let inRepeat = repeatEnd.map { i < $0 } ?? false
+          if inRepeat || !isProtected(words[i]) { return false }
+          return
+            !(completePair && paired[i]
+            && hasCompatibleReplacement(for: words[i], in: words, deleting: range))
+        }
       if veto {
         for index in start..<end {
           actions[index] = .keep
