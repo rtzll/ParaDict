@@ -16,7 +16,8 @@ private struct StreamingPCMConverter {
       let output = AVAudioPCMBuffer(pcmFormat: outputFormat, frameCapacity: 4096)
     else { return nil }
     converter.sampleRateConverterAlgorithm = AVSampleRateConverterAlgorithm_Mastering
-    converter.sampleRateConverterQuality = AVAudioQuality.max.rawValue
+    // Match FluidAudio's default ASR resampler (.balanced: Mastering, medium quality).
+    converter.sampleRateConverterQuality = AVAudioQuality.medium.rawValue
     self.converter = converter
     self.output = output
   }
